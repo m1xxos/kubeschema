@@ -1,0 +1,31 @@
+{
+  "name": "@kubeschema/lsp-proxy",
+  "version": "0.1.0",
+  "description": "Wraps yaml-language-server so it picks Kubernetes/CRD schemas from each document's apiVersion and kind. For Zed, Neovim, Helix — any LSP client.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "kubeschema-lsp": "./bin/kubeschema-lsp.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "data"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kubeschema/core": "workspace:*",
+    "minimatch": "^10.0.1",
+    "vscode-jsonrpc": "^8.2.1",
+    "vscode-languageserver-textdocument": "^1.0.12",
+    "yaml": "^2.9.0",
+    "yaml-language-server": "^1.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2"
+  }
+}
