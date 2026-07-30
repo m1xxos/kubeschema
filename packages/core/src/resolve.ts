@@ -173,7 +173,20 @@ const PERMISSIVE_PAYLOAD = JSON.stringify({ schemaSequence: [true] });
  */
 function buildPayload(resolutions: DocResolution[]): string {
   const schemaSequence = resolutions.map((r) =>
-    r.ref ? { title: r.ref.displayName, name: r.ref.displayName, $ref: refUrl(r.ref) } : true,
+    r.ref
+      ? {
+          title: r.ref.displayName,
+          name: r.ref.displayName,
+          // `url` has to be set explicitly. When another extension also contributes a schema — the
+          // Kubernetes extension does, once it has a cluster — the language server combines them
+          // into one `allOf`, and the code lens above the document is built by walking that and
+          // collecting each branch's `url`. A branch without one contributes no lens, which is why
+          // the label vanished on a machine with both extensions while a `$schema` modeline (which
+          // never goes through this path) still worked.
+          url: r.ref.url,
+          $ref: refUrl(r.ref),
+        }
+      : true,
   );
 
   // Both keys, on both levels, because two different consumers read two different things:

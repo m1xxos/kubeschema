@@ -8,7 +8,10 @@ export default defineConfig({
   // The schema contributor API lives in redhat.vscode-yaml, so the test instance needs it. Nothing
   // else is installed, which is the point: this measures our behaviour rather than whatever the
   // developer happens to have enabled.
-  installExtensions: ['redhat.vscode-yaml'],
+  // vscode-kubernetes-tools registers a schema contributor of its own. With two contributors the
+  // YAML extension hands the language server an array of schema URIs, and that changes how ours is
+  // applied — a case the first version of this suite missed entirely by testing in isolation.
+  installExtensions: ['redhat.vscode-yaml', 'ms-kubernetes-tools.vscode-kubernetes-tools'],
   // A fresh test workspace is untrusted, and in restricted mode extensions that declare limited
   // untrusted support — ours does, since it fetches schemas — run degraded or not at all.
   launchArgs: ['--disable-workspace-trust'],

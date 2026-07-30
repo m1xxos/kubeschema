@@ -50,23 +50,36 @@ describe('SchemaResolver', () => {
   it('emits one $ref per document, in document order', () => {
     const payload = payloadOf([NAMESPACE, HELM_RELEASE, DEPLOYMENT].join('---\n'));
 
+    const definitions = 'https://core.example/v1.34.1-standalone-strict/_definitions.json';
+
     expect(payload.schemaSequence).toEqual([
       {
         title: 'v1 Namespace',
         name: 'v1 Namespace',
-        $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.core.v1.Namespace',
+        url: definitions,
+        $ref: `${definitions}#/definitions/io.k8s.api.core.v1.Namespace`,
       },
       {
         title: 'helm.toolkit.fluxcd.io/v2 HelmRelease',
         name: 'helm.toolkit.fluxcd.io/v2 HelmRelease',
+        url: 'https://crd.example/helm.toolkit.fluxcd.io/helmrelease_v2.json',
         $ref: 'https://crd.example/helm.toolkit.fluxcd.io/helmrelease_v2.json',
       },
       {
         title: 'apps/v1 Deployment',
         name: 'apps/v1 Deployment',
-        $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.apps.v1.Deployment',
+        url: definitions,
+        $ref: `${definitions}#/definitions/io.k8s.api.apps.v1.Deployment`,
       },
     ]);
+  });
+
+  it('gives each entry a url, without which it contributes no code lens', () => {
+    // The lens above the document is built by walking the combined schema and collecting each
+    // branch's `url`; a branch without one is invisible there.
+    const [entry] = payloadOf(DEPLOYMENT).schemaSequence as Array<{ url: string }>;
+
+    expect(entry!.url).toBe('https://core.example/v1.34.1-standalone-strict/_definitions.json');
   });
 
   it('labels both the wrapper and every entry, since two consumers read two different keys', () => {
