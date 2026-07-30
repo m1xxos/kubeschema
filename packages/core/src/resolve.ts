@@ -140,12 +140,16 @@ const PERMISSIVE_PAYLOAD = JSON.stringify({ schemaSequence: [true] });
  */
 function buildPayload(resolutions: DocResolution[]): string {
   const schemaSequence = resolutions.map((r) =>
-    r.ref ? { name: r.ref.displayName, $ref: refUrl(r.ref) } : true,
+    r.ref ? { title: r.ref.displayName, name: r.ref.displayName, $ref: refUrl(r.ref) } : true,
   );
-  // The wrapper needs its own `name` as well as the entries: the code lens above the document
-  // reads the schema before `schemaSequence[currentDocIndex]` is picked, so without this it
-  // falls back to the URI's filename.
-  return JSON.stringify({ name: nameFor(resolutions), schemaSequence });
+
+  // Both keys, on both levels, because two different consumers read two different things:
+  // the status bar answers `yaml/get/jsonSchema`, which reports only `title`, while the code lens
+  // calls getSchemaTitle, which prefers `name`. And the code lens sees the wrapper while
+  // validation sees the sequence entry, so labelling only one of them leaves the other showing a
+  // raw `kubeschema://` URI.
+  const label = nameFor(resolutions);
+  return JSON.stringify({ title: label, name: label, schemaSequence });
 }
 
 function nameFor(resolutions: DocResolution[]): string {

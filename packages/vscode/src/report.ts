@@ -76,6 +76,87 @@ export function renderFileReport(document: vscode.TextDocument, resolver: Schema
   return lines.join('\n');
 }
 
+/**
+ * Answers "why did nothing pop up while I typed".
+ *
+ * Completion in YAML has several independent gates — the effective `quickSuggestions` for the
+ * language, whether any provider registers a trigger character (yaml-language-server registers
+ * none), and whether a schema resolved at all — and guessing which one is shut is hopeless from
+ * the outside. This prints all of them for the cursor's actual position.
+ */
+export async function renderCompletionDiagnosis(
+  editor: vscode.TextEditor,
+  resolver: SchemaResolver,
+): Promise<string> {
+  const { document, selection } = editor;
+  const position = selection.active;
+  const config = vscode.workspace.getConfiguration('editor', { languageId: 'yaml', uri: document.uri });
+  const quickSuggestions = config.get<Record<string, unknown> | boolean>('quickSuggestions');
+
+  const resolution = resolver.resolveFile(document.uri.toString(), document.getText());
+
+  const completions = await vscode.commands.executeCommand<vscode.CompletionList>(
+    'vscode.executeCompletionItemProvider',
+    document.uri,
+    position,
+  );
+  const items = completions?.items ?? [];
+
+  const lines = [
+    '# Kubeschema — completion diagnosis',
+    '',
+    `File: \`${vscode.workspace.asRelativePath(document.uri)}\``,
+    `Language mode: \`${document.languageId}\``,
+    `Cursor: line ${position.line + 1}, column ${position.character + 1}`,
+    `Line text: \`${JSON.stringify(document.lineAt(position.line).text)}\``,
+    '',
+    '## Editor settings for YAML',
+    '',
+    `- \`editor.quickSuggestions\`: \`${JSON.stringify(quickSuggestions)}\``,
+    `- \`editor.suggestOnTriggerCharacters\`: \`${config.get('suggestOnTriggerCharacters')}\``,
+    `- \`editor.quickSuggestionsDelay\`: \`${config.get('quickSuggestionsDelay')}\``,
+    '',
+    'If `strings` is off, typing an indented word will not open the widget on its own —',
+    'YAML tokenizes it as a string until the `:` arrives. Kubeschema also registers letters as',
+    'completion trigger characters, which opens the widget regardless of that setting.',
+    '',
+    '## Schema',
+    '',
+  ];
+
+  if (!resolution) {
+    lines.push('No schema resolved for this file — see `Kubeschema: Show Resolved Schema`.');
+  } else {
+    for (const doc of resolution.docs) {
+      lines.push(`- doc ${doc.doc.index}: ${doc.ref ? doc.ref.displayName : `unresolved (${doc.reason})`}`);
+    }
+  }
+
+  lines.push(
+    '',
+    '## Completion at the cursor',
+    '',
+    `Providers returned **${items.length}** items.`,
+    '',
+    ...items.slice(0, 25).map((item) => `- \`${labelOf(item)}\`${item.detail ? ` — ${item.detail}` : ''}`),
+  );
+  if (items.length > 25) lines.push(`- … and ${items.length - 25} more`);
+
+  if (items.length === 0) {
+    lines.push(
+      '',
+      'Nothing came back at all, which means the position itself is the problem rather than the',
+      'trigger — a value position, inside a comment, or a document with no schema.',
+    );
+  }
+
+  return lines.join('\n');
+}
+
+function labelOf(item: vscode.CompletionItem): string {
+  return typeof item.label === 'string' ? item.label : item.label.label;
+}
+
 export function renderCoverageReport(
   resolver: SchemaResolver,
   files: Array<{ uri: vscode.Uri; text: string }>,

@@ -2,6 +2,23 @@ import { docAtLine, scanDocumentsFast, type TemplateProvider, type TemplateSugge
 import * as vscode from 'vscode';
 
 /**
+ * Every character that can start a YAML key, registered as a completion trigger.
+ *
+ * yaml-language-server advertises `completionProvider: {resolveProvider: false}` — no trigger
+ * characters at all — so the suggest widget only ever opens through `editor.quickSuggestions`.
+ * When that does not fire, typing produces nothing and only Ctrl+Space works. Registering these
+ * makes VSCode open the widget on each keystroke, and once it is open every provider is asked,
+ * so the schema's own field suggestions appear alongside ours.
+ */
+export const TRIGGER_CHARACTERS = [
+  ...'abcdefghijklmnopqrstuvwxyz',
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  '-',
+  '.',
+  '/',
+];
+
+/**
  * Offers whole-resource skeletons while a document is still empty.
  *
  * This covers the gap the schema itself cannot: no schema applies until `apiVersion` and `kind`

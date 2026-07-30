@@ -40,17 +40,6 @@
     }
   },
   "contributes": {
-    "configurationDefaults": {
-      "[yaml]": {
-        "editor.quickSuggestions": {
-          "comments": false,
-          "other": true,
-          "strings": true
-        },
-        "editor.suggest.showWords": false,
-        "editor.tabCompletion": "on"
-      }
-    },
     "configuration": {
       "title": "Kubeschema",
       "properties": {
@@ -151,6 +140,16 @@
       {
         "command": "kubeschema.toggleForFile",
         "title": "Enable/Disable for This File",
+        "category": "Kubeschema"
+      },
+      {
+        "command": "kubeschema.insertResource",
+        "title": "Insert Resource…",
+        "category": "Kubeschema"
+      },
+      {
+        "command": "kubeschema.diagnoseCompletion",
+        "title": "Diagnose Completion for Current File",
         "category": "Kubeschema"
       }
     ],

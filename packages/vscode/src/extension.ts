@@ -2,10 +2,16 @@ import { SchemaIndex, SchemaResolver, SCHEME, TemplateProvider } from '@kubesche
 import * as vscode from 'vscode';
 
 import { bundledIndexData, bundledTemplates } from './bundled-index.js';
-import { TemplateCompletionProvider } from './completion/templates.js';
+import { TemplateCompletionProvider, TRIGGER_CHARACTERS } from './completion/templates.js';
 import { createIgnoreMatcher, readConfig, type KubeschemaConfig } from './config.js';
 import { getTextSync } from './documents.js';
-import { renderCoverageReport, renderFileReport, ReportProvider, REPORT_SCHEME } from './report.js';
+import {
+  renderCompletionDiagnosis,
+  renderCoverageReport,
+  renderFileReport,
+  ReportProvider,
+  REPORT_SCHEME,
+} from './report.js';
 import { StatusBar } from './status.js';
 import { acquireYamlApi, YAML_EXTENSION_ID } from './yaml-api.js';
 
@@ -75,7 +81,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.workspace.registerTextDocumentContentProvider(REPORT_SCHEME, reports),
 
-    vscode.languages.registerCompletionItemProvider({ language: 'yaml' }, templates),
+    vscode.languages.registerCompletionItemProvider({ language: 'yaml' }, templates, ...TRIGGER_CHARACTERS),
 
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('kubeschema')) rebuild();
@@ -97,6 +103,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         );
         await reports.show('coverage.md', renderCoverageReport(resolver, files));
       });
+    }),
+
+    vscode.commands.registerCommand('kubeschema.diagnoseCompletion', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+      await reports.show('completion-diagnosis.md', await renderCompletionDiagnosis(editor, resolver));
     }),
 
     vscode.commands.registerCommand('kubeschema.insertResource', async () => {

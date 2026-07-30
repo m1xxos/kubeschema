@@ -63,6 +63,8 @@ class TestClient {
       initializationOptions: { kubeschema: { trace: false } },
     });
     void this.connection.sendNotification('initialized', {});
+    // Without this the server never answers yaml/get/jsonSchema, which is what the status bar uses.
+    void this.connection.sendNotification('yaml/supportSchemaSelection');
     void this.connection.sendNotification('workspace/didChangeConfiguration', {
       settings: { yaml: { validate: true, completion: true, schemaStore: { enable: false } } },
     });
@@ -92,6 +94,11 @@ class TestClient {
       textDocument: { uri, version },
       contentChanges: [{ range, text }],
     });
+  }
+
+  /** What redhat.vscode-yaml's status bar renders, which is `schema.name ?? schema.uri`. */
+  async statusBarSchemas(uri: string): Promise<Array<{ name?: string; uri: string }>> {
+    return (await this.connection.sendRequest('yaml/get/jsonSchema', uri)) ?? [];
   }
 
   async codeLensTitles(uri: string): Promise<string[]> {
@@ -204,11 +211,14 @@ describe('kubeschema-lsp end to end', () => {
     client.didOpen(uri, 'apiVersion: source.toolkit.fluxcd.io/v1\nkind: HelmRepository\nmetadata:\n  name: jetstack\n');
 
     await client.waitForDiagnostics(uri, () => true);
-    const titles = await client.codeLensTitles(uri);
 
-    // The name has to ride on the schemaSequence entry: the wrapper is discarded before
-    // getSchemaTitle runs, and without it this reads "helmrepository_v1.json".
-    expect(titles.join(' ')).toContain('source.toolkit.fluxcd.io/v1 HelmRepository');
+    // Two consumers, two different keys. The code lens calls getSchemaTitle, which prefers `name`;
+    // the status bar reads whatever yaml/get/jsonSchema reports, which is only ever `title`.
+    // Labelling one and not the other leaves the other showing a raw kubeschema:// URI.
+    expect((await client.codeLensTitles(uri)).join(' ')).toContain('source.toolkit.fluxcd.io/v1 HelmRepository');
+
+    const [schema] = await client.statusBarSchemas(uri);
+    expect(schema?.name).toBe('source.toolkit.fluxcd.io/v1 HelmRepository');
   });
 
   it('re-resolves when the kind changes', async () => {

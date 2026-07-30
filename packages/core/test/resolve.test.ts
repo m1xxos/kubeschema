@@ -34,7 +34,13 @@ const DEPLOYMENT = 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: we
 const NAMESPACE = 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: demo\n';
 const HELM_RELEASE = 'apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata:\n  name: cert-manager\n';
 
-function payloadOf(text: string, uri = 'file:///repo/a.yaml'): { schemaSequence: unknown[] } {
+interface Payload {
+  title: string;
+  name: string;
+  schemaSequence: unknown[];
+}
+
+function payloadOf(text: string, uri = 'file:///repo/a.yaml'): Payload {
   const result = resolver().resolveFile(uri, text);
   expect(result).not.toBeNull();
   return JSON.parse(result!.payload);
@@ -46,26 +52,37 @@ describe('SchemaResolver', () => {
 
     expect(payload.schemaSequence).toEqual([
       {
+        title: 'v1 Namespace',
         name: 'v1 Namespace',
         $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.core.v1.Namespace',
       },
       {
+        title: 'helm.toolkit.fluxcd.io/v2 HelmRelease',
         name: 'helm.toolkit.fluxcd.io/v2 HelmRelease',
         $ref: 'https://crd.example/helm.toolkit.fluxcd.io/helmrelease_v2.json',
       },
       {
+        title: 'apps/v1 Deployment',
         name: 'apps/v1 Deployment',
         $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.apps.v1.Deployment',
       },
     ]);
   });
 
-  it('names each entry so the code lens reads the kind, not the schema filename', () => {
-    // getSchemaTitle reads `name` off whichever schema ends up applied, so it has to be on the
-    // sequence entry — the wrapper is gone by then.
-    const [entry] = payloadOf(DEPLOYMENT).schemaSequence as Array<{ name: string }>;
+  it('labels both the wrapper and every entry, since two consumers read two different keys', () => {
+    // The code lens calls getSchemaTitle (prefers `name`) against the wrapper; the status bar
+    // reads yaml/get/jsonSchema, which reports only `title`, against the applied schema.
+    const payload = payloadOf(DEPLOYMENT);
 
-    expect(entry!.name).toBe('apps/v1 Deployment');
+    expect(payload.title).toBe('apps/v1 Deployment');
+    expect(payload.name).toBe('apps/v1 Deployment');
+    expect(payload.schemaSequence[0]).toMatchObject({ title: 'apps/v1 Deployment', name: 'apps/v1 Deployment' });
+  });
+
+  it('summarizes a multi-kind file in the label', () => {
+    expect(payloadOf([NAMESPACE, HELM_RELEASE].join('---\n')).title).toBe(
+      'v1 Namespace, helm.toolkit.fluxcd.io/v2 HelmRelease',
+    );
   });
 
   it('uses a permissive `true` for a resource it cannot resolve, not a guessed URL', () => {
