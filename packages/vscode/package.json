@@ -1,0 +1,163 @@
+{
+  "name": "kubeschema",
+  "displayName": "Kubeschema — Kubernetes & CRD YAML schemas",
+  "description": "Schema-driven completion and validation for Kubernetes YAML, including CRDs, chosen from apiVersion and kind instead of the file path. No $schema modeline needed.",
+  "version": "0.1.0",
+  "publisher": "m1xxos",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/m1xxos/k8s-coding-extension.git",
+    "directory": "packages/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Snippets"
+  ],
+  "keywords": [
+    "kubernetes",
+    "crd",
+    "yaml",
+    "flux",
+    "gitops"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:yaml"
+  ],
+  "extensionDependencies": [
+    "redhat.vscode-yaml"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Schemas are fetched over the network from the configured catalogs."
+    }
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Kubeschema",
+      "properties": {
+        "kubeschema.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Resolve Kubernetes schemas from each document's apiVersion and kind."
+        },
+        "kubeschema.ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/templates/**",
+            "**/charts/**",
+            "**/*.tpl",
+            "**/vendor/**"
+          ],
+          "markdownDescription": "Globs excluded from schema resolution. Go-templated files are already skipped by content, so this is only needed for paths that should be left alone for other reasons."
+        },
+        "kubeschema.skipGoTemplates": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Skip documents containing `{{`. Helm chart templates are not valid YAML and validating them produces nothing but noise."
+        },
+        "kubeschema.kubernetesVersion": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Kubernetes version for core resource schemas, e.g. `v1.33.0`. Empty uses the version the bundled index was built against."
+        },
+        "kubeschema.sources.core": {
+          "type": "boolean",
+          "default": true,
+          "description": "Resolve built-in Kubernetes resources from kubernetes-json-schema."
+        },
+        "kubeschema.sources.crdCatalog": {
+          "type": "boolean",
+          "default": true,
+          "description": "Resolve custom resources from the datreeio CRDs catalog."
+        },
+        "kubeschema.sources.extras": {
+          "type": "boolean",
+          "default": true,
+          "description": "Resolve kinds from the curated overlay for schemas in neither catalog, such as kustomize's own Kustomization."
+        },
+        "kubeschema.crdCatalogUrl": {
+          "type": "string",
+          "default": "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main",
+          "description": "Base URL of the CRD catalog. Point this at a fork or mirror to serve your own CRD schemas."
+        },
+        "kubeschema.schemas": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "markdownDescription": "Schema overrides keyed by `group/version/Kind` (empty group for core, e.g. `/v1/Pod`). Highest precedence. Values are URLs, optionally with a JSON pointer fragment."
+        },
+        "kubeschema.statusBar.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the resolved schema for the active file in the status bar."
+        },
+        "kubeschema.trace": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Log schema resolution to the Kubeschema output channel."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "kubeschema.showResolvedSchema",
+        "title": "Show Resolved Schema for Current File",
+        "category": "Kubeschema"
+      },
+      {
+        "command": "kubeschema.reportCoverage",
+        "title": "Report Schema Coverage for Workspace",
+        "category": "Kubeschema"
+      },
+      {
+        "command": "kubeschema.toggleForFile",
+        "title": "Enable/Disable for This File",
+        "category": "Kubeschema"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "kubeschema.showResolvedSchema",
+          "when": "editorLangId == yaml"
+        },
+        {
+          "command": "kubeschema.toggleForFile",
+          "when": "editorLangId == yaml"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "watch": "tsup --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "package": "vsce package --no-dependencies --out dist/kubeschema-0.1.0.vsix"
+  },
+  "dependencies": {
+    "@kubeschema/core": "workspace:*",
+    "minimatch": "^10.0.1"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.1"
+  }
+}

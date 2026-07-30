@@ -1,0 +1,59 @@
+import { minimatch } from 'minimatch';
+import * as vscode from 'vscode';
+
+export interface KubeschemaConfig {
+  enable: boolean;
+  ignore: string[];
+  skipGoTemplates: boolean;
+  kubernetesVersion: string;
+  sources: { core: boolean; crdCatalog: boolean; extras: boolean };
+  crdCatalogUrl: string;
+  schemas: Record<string, string>;
+  statusBarEnabled: boolean;
+  trace: 'off' | 'messages' | 'verbose';
+}
+
+export function readConfig(scope?: vscode.Uri): KubeschemaConfig {
+  const config = vscode.workspace.getConfiguration('kubeschema', scope);
+
+  return {
+    enable: config.get('enable', true),
+    ignore: config.get('ignore', []),
+    skipGoTemplates: config.get('skipGoTemplates', true),
+    kubernetesVersion: config.get('kubernetesVersion', ''),
+    sources: {
+      core: config.get('sources.core', true),
+      crdCatalog: config.get('sources.crdCatalog', true),
+      extras: config.get('sources.extras', true),
+    },
+    crdCatalogUrl: config.get('crdCatalogUrl', ''),
+    schemas: config.get('schemas', {}),
+    statusBarEnabled: config.get('statusBar.enable', true),
+    trace: config.get('trace', 'off'),
+  };
+}
+
+/**
+ * Matches a document URI against the user's ignore globs.
+ *
+ * Globs are matched against the workspace-relative path when the file is inside a folder, and
+ * against the full filesystem path otherwise, so both `**​/charts/**` and an absolute path work.
+ */
+export function createIgnoreMatcher(patterns: string[]): (uri: string) => boolean {
+  if (patterns.length === 0) return () => false;
+
+  return (uriString: string): boolean => {
+    let uri: vscode.Uri;
+    try {
+      uri = vscode.Uri.parse(uriString);
+    } catch {
+      return false;
+    }
+    if (uri.scheme !== 'file') return false;
+
+    const relative = vscode.workspace.asRelativePath(uri, false);
+    return patterns.some(
+      (pattern) => minimatch(relative, pattern, { dot: true }) || minimatch(uri.fsPath, pattern, { dot: true }),
+    );
+  };
+}
