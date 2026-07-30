@@ -11,6 +11,7 @@ export interface KubeschemaConfig {
   schemas: Record<string, string>;
   templatesEnabled: boolean;
   templateSequenceIndent: boolean;
+  autoSuggest: boolean;
   statusBarEnabled: boolean;
   trace: 'off' | 'messages' | 'verbose';
 }
@@ -32,6 +33,7 @@ export function readConfig(scope?: vscode.Uri): KubeschemaConfig {
     schemas: config.get('schemas', {}),
     templatesEnabled: config.get('templates.enable', true),
     templateSequenceIndent: config.get('templates.style.sequenceIndent', false),
+    autoSuggest: config.get('autoSuggest', true),
     statusBarEnabled: config.get('statusBar.enable', true),
     trace: config.get('trace', 'off'),
   };

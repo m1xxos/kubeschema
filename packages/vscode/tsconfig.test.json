@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "comment": "Integration tests run inside VSCode's extension host, which is CommonJS and loads plain .js files — so unlike the bundled extension these are compiled, not bundled.",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "rootDir": "test/integration",
+    "outDir": "dist-test",
+    "noEmit": false,
+    "sourceMap": true,
+    "declaration": false,
+    "types": ["node", "vscode", "mocha"]
+  },
+  "include": ["test/integration/**/*.ts"]
+}

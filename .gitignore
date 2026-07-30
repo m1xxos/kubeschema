@@ -21,3 +21,5 @@ tools/build-index/data/casing-misses.txt
 # scratch
 tmp/
 .DS_Store
+.vscode-test/
+dist-test/

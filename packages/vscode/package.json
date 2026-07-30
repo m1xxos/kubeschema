@@ -64,7 +64,7 @@
         "kubeschema.skipGoTemplates": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Skip documents containing `{{`. Helm chart templates are not valid YAML and validating them produces nothing but noise."
+          "markdownDescription": "Skip Go/Helm chart templates, where `{{ }}` stands in for YAML structure and validation would report nothing but noise. Manifests that merely contain `{{ }}` inside quoted values — external-secrets templates, for instance — are still resolved."
         },
         "kubeschema.kubernetesVersion": {
           "type": "string",
@@ -108,6 +108,11 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Indent list items under their key. Off matches `kubernetes-yaml-formatter` and `kubectl` output:\n\n```yaml\nparentRefs:\n- name: gw\n```"
+        },
+        "kubeschema.autoSuggest": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Open the suggestion list while typing a key in YAML. VSCode's own automatic path does not fire for these positions even with `editor.quickSuggestions` fully enabled — the suggestions exist and Ctrl+Space shows them, but typing does not. Turn this off to restore the default behaviour."
         },
         "kubeschema.statusBar.enable": {
           "type": "boolean",
@@ -170,7 +175,9 @@
     "build": "tsup",
     "watch": "tsup --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "package": "vsce package --no-dependencies --out dist/kubeschema-0.1.0.vsix"
+    "package": "vsce package --no-dependencies --out dist/kubeschema-0.1.0.vsix",
+    "test:integration": "tsc -p tsconfig.test.json && vscode-test",
+    "pretest:integration": "pnpm build"
   },
   "dependencies": {
     "@kubeschema/core": "workspace:*",
@@ -178,6 +185,10 @@
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.2.1"
+    "@vscode/vsce": "^3.2.1",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "mocha": "^11.7.6",
+    "@types/mocha": "^10.0.10"
   }
 }

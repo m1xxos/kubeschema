@@ -2,6 +2,7 @@ import { SchemaIndex, SchemaResolver, SCHEME, TemplateProvider } from '@kubesche
 import * as vscode from 'vscode';
 
 import { bundledIndexData, bundledTemplates } from './bundled-index.js';
+import { SuggestAutoTrigger } from './completion/auto-trigger.js';
 import { TemplateCompletionProvider } from './completion/templates.js';
 import { createIgnoreMatcher, readConfig, type KubeschemaConfig } from './config.js';
 import { getTextSync } from './documents.js';
@@ -41,9 +42,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const templates = new TemplateCompletionProvider(buildTemplateProvider(config), config.templatesEnabled);
 
+  const autoTrigger = new SuggestAutoTrigger(config.autoSuggest);
   const statusBar = new StatusBar(resolver);
   const reports = new ReportProvider();
-  context.subscriptions.push(statusBar, reports);
+  context.subscriptions.push(statusBar, reports, autoTrigger);
   statusBar.setEnabled(config.statusBarEnabled);
 
   // The language server calls this on every validation, completion and hover, so it must stay
@@ -75,6 +77,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ignoreMatcher = createIgnoreMatcher(config.ignore);
     resolver.reconfigure({ index: buildIndex(config), skipGoTemplates: config.skipGoTemplates });
     templates.update(buildTemplateProvider(config), config.templatesEnabled);
+    autoTrigger.setEnabled(config.autoSuggest);
     statusBar.setEnabled(config.statusBarEnabled);
   };
 
