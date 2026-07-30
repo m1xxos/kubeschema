@@ -48,6 +48,29 @@ Multi-document files work because the reply is a `schemaSequence` — one schema
 ] }
 ```
 
+## What it changes in your editor
+
+Two things, both overridable, both worth knowing about.
+
+**`editor.wordBasedSuggestions` is turned off for `[yaml]`.** VSCode's word-based provider offers
+words scraped from open files, answers instantly while a language server takes a round trip, and
+outranks the schema fields it duplicates — so typing `cha` in a HelmRelease offered `chart:`, a
+quoted value and a URL from another tab instead of `chartRef`. A document with a schema has better
+answers than words copied from elsewhere in itself.
+
+The cost lands on YAML files with *no* schema, where word suggestions were the only completion
+available. Ansible is unaffected — those files carry the `ansible` language id, not `yaml`. To get
+words back:
+
+```jsonc
+"[yaml]": { "editor.wordBasedSuggestions": "on" }
+```
+
+**The suggestion list is opened while you type a key**, because VSCode's own automatic path does
+not fire for these positions even with `editor.quickSuggestions` fully enabled: the suggestions
+exist and Ctrl+Space shows them, but typing does not. Turn it off with
+`"kubeschema.autoSuggest": false`.
+
 ## Schema sources
 
 - **CRDs** — [datreeio/CRDs-catalog](https://github.com/datreeio/CRDs-catalog): 3896 schemas across
@@ -94,10 +117,10 @@ by source: extra 45, core 97, crd 122
 ## Status
 
 - [x] **M0** — workspace, schema index, coverage tool
-- [ ] **M1** — VSCode extension
-- [ ] **M2** — LSP proxy
-- [ ] **M3** — Zed extension
-- [ ] **M4** — resource templates
+- [x] **M1** — VSCode extension
+- [x] **M2** — LSP proxy
+- [x] **M3** — Zed extension (compiles to wasm; not yet exercised inside Zed)
+- [x] **M4** — resource templates
 - [ ] **M5** — on-disk cache, offline, `kind:`/`apiVersion:` completion
 - [ ] **M6/M7** — performance pass, publishing
 
