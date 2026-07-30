@@ -9,6 +9,8 @@ export interface KubeschemaConfig {
   sources: { core: boolean; crdCatalog: boolean; extras: boolean };
   crdCatalogUrl: string;
   schemas: Record<string, string>;
+  templatesEnabled: boolean;
+  templateSequenceIndent: boolean;
   statusBarEnabled: boolean;
   trace: 'off' | 'messages' | 'verbose';
 }
@@ -28,6 +30,8 @@ export function readConfig(scope?: vscode.Uri): KubeschemaConfig {
     },
     crdCatalogUrl: config.get('crdCatalogUrl', ''),
     schemas: config.get('schemas', {}),
+    templatesEnabled: config.get('templates.enable', true),
+    templateSequenceIndent: config.get('templates.style.sequenceIndent', false),
     statusBarEnabled: config.get('statusBar.enable', true),
     trace: config.get('trace', 'off'),
   };

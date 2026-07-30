@@ -90,7 +90,9 @@ export class SchemaResolver {
     if (!anyResource) return null;
 
     const signature = signatureOf(resolutions);
-    const contentUri = `${SCHEME}://resolved/${encodeUri(uri)}/${signature}.json`;
+    // The last path segment is what `getSchemaTitle` falls back to, so it is a readable slug
+    // rather than the signature — the signature earlier in the path is what makes the URI change.
+    const contentUri = `${SCHEME}://resolved/${encodeUri(uri)}/${signature}/${slugFor(resolutions)}.json`;
     const payload = buildPayload(resolutions);
 
     this.payloads.set(contentUri, payload);
@@ -123,26 +125,42 @@ export class SchemaResolver {
 const PERMISSIVE_PAYLOAD = JSON.stringify({ schemaSequence: [true] });
 
 /**
- * `{ title, schemaSequence: [...] }`, one entry per `---` section.
+ * `{ schemaSequence: [...] }`, one entry per `---` section.
  *
  * The language server picks `schemaSequence[currentDocIndex]` per sub-document, which is the only
  * way to give a multi-document file more than one schema. Entries are `$ref`s rather than inlined
  * schemas: the payload is rebuilt on every request, so it has to stay small, and the referenced
  * documents get cached by the server's own `$ref` resolution.
+ *
+ * Each entry carries a `name`, and it has to live on the entry rather than on the wrapper.
+ * `getSchemaTitle` reads `name` off whichever schema ends up applied, and by then the wrapper has
+ * been discarded — without this the code lens above the document reads `helmrelease_v2.json`.
+ * `$ref` resolution merges the target's properties in only where the entry has none, so the name
+ * survives.
  */
 function buildPayload(resolutions: DocResolution[]): string {
-  const schemaSequence = resolutions.map((r) => (r.ref ? { $ref: refUrl(r.ref) } : true));
-  return JSON.stringify({ title: titleFor(resolutions), schemaSequence });
+  const schemaSequence = resolutions.map((r) =>
+    r.ref ? { name: r.ref.displayName, $ref: refUrl(r.ref) } : true,
+  );
+  // The wrapper needs its own `name` as well as the entries: the code lens above the document
+  // reads the schema before `schemaSequence[currentDocIndex]` is picked, so without this it
+  // falls back to the URI's filename.
+  return JSON.stringify({ name: nameFor(resolutions), schemaSequence });
 }
 
-/** Shown by redhat.vscode-yaml's status bar, which would otherwise display the raw URI. */
-function titleFor(resolutions: DocResolution[]): string {
+function nameFor(resolutions: DocResolution[]): string {
   const names = resolutions.filter((r) => r.ref).map((r) => r.ref!.displayName);
   if (names.length === 0) return 'Kubernetes';
-  if (names.length === 1) return names[0]!;
 
   const unique = [...new Set(names)];
-  return unique.length === 1 ? `${unique[0]!} ×${names.length}` : `${unique.length} kinds`;
+  if (unique.length === 1) return names.length === 1 ? unique[0]! : `${unique[0]!} ×${names.length}`;
+  return unique.join(', ');
+}
+
+function slugFor(resolutions: DocResolution[]): string {
+  const kinds = [...new Set(resolutions.filter((r) => r.ref).map((r) => r.ref!.gvk.kind))];
+  if (kinds.length === 0) return 'kubernetes';
+  return kinds.length === 1 ? kinds[0]! : `${kinds.length}-kinds`;
 }
 
 /**

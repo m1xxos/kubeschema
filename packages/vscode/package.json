@@ -40,6 +40,17 @@
     }
   },
   "contributes": {
+    "configurationDefaults": {
+      "[yaml]": {
+        "editor.quickSuggestions": {
+          "comments": false,
+          "other": true,
+          "strings": true
+        },
+        "editor.suggest.showWords": false,
+        "editor.tabCompletion": "on"
+      }
+    },
     "configuration": {
       "title": "Kubeschema",
       "properties": {
@@ -98,6 +109,16 @@
             "type": "string"
           },
           "markdownDescription": "Schema overrides keyed by `group/version/Kind` (empty group for core, e.g. `/v1/Pod`). Highest precedence. Values are URLs, optionally with a JSON pointer fragment."
+        },
+        "kubeschema.templates.enable": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Offer whole-resource skeletons while a document has no `kind:` yet — the point at which no schema can apply."
+        },
+        "kubeschema.templates.style.sequenceIndent": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Indent list items under their key. Off matches `kubernetes-yaml-formatter` and `kubectl` output:\n\n```yaml\nparentRefs:\n- name: gw\n```"
         },
         "kubeschema.statusBar.enable": {
           "type": "boolean",

@@ -13,7 +13,8 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
-    "./data/index.json": "./data/index.json"
+    "./data/index.json": "./data/index.json",
+    "./data/templates.json": "./data/templates.json"
   },
   "files": [
     "dist",

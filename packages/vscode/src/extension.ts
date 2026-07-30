@@ -1,7 +1,8 @@
-import { SchemaIndex, SchemaResolver, SCHEME } from '@kubeschema/core';
+import { SchemaIndex, SchemaResolver, SCHEME, TemplateProvider } from '@kubeschema/core';
 import * as vscode from 'vscode';
 
-import { bundledIndexData } from './bundled-index.js';
+import { bundledIndexData, bundledTemplates } from './bundled-index.js';
+import { TemplateCompletionProvider } from './completion/templates.js';
 import { createIgnoreMatcher, readConfig, type KubeschemaConfig } from './config.js';
 import { getTextSync } from './documents.js';
 import { renderCoverageReport, renderFileReport, ReportProvider, REPORT_SCHEME } from './report.js';
@@ -31,6 +32,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ignore: (uri) => !config.enable || disabledFiles.has(uri) || ignoreMatcher(uri),
     skipGoTemplates: config.skipGoTemplates,
   });
+
+  const templates = new TemplateCompletionProvider(buildTemplateProvider(config), config.templatesEnabled);
 
   const statusBar = new StatusBar(resolver);
   const reports = new ReportProvider();
@@ -65,11 +68,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     config = readConfig();
     ignoreMatcher = createIgnoreMatcher(config.ignore);
     resolver.reconfigure({ index: buildIndex(config), skipGoTemplates: config.skipGoTemplates });
+    templates.update(buildTemplateProvider(config), config.templatesEnabled);
     statusBar.setEnabled(config.statusBarEnabled);
   };
 
   context.subscriptions.push(
     vscode.workspace.registerTextDocumentContentProvider(REPORT_SCHEME, reports),
+
+    vscode.languages.registerCompletionItemProvider({ language: 'yaml' }, templates),
 
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('kubeschema')) rebuild();
@@ -91,6 +97,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         );
         await reports.show('coverage.md', renderCoverageReport(resolver, files));
       });
+    }),
+
+    vscode.commands.registerCommand('kubeschema.insertResource', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+
+      const suggestions = templates.suggestions();
+      const picked = await vscode.window.showQuickPick(
+        suggestions.map((suggestion) => ({
+          label: suggestion.label,
+          description: suggestion.detail,
+          detail: suggestion.description,
+          suggestion,
+        })),
+        { title: 'Insert Kubernetes resource', matchOnDescription: true, matchOnDetail: true },
+      );
+      if (!picked) return;
+
+      await editor.insertSnippet(new vscode.SnippetString(picked.suggestion.snippet));
     }),
 
     vscode.commands.registerCommand('kubeschema.toggleForFile', async () => {
@@ -124,6 +149,14 @@ function buildIndex(config: KubeschemaConfig): SchemaIndex {
     kubernetesVersion: config.kubernetesVersion,
     crdCatalogUrl: config.crdCatalogUrl,
     userSchemas: config.schemas,
+  });
+}
+
+function buildTemplateProvider(config: KubeschemaConfig): TemplateProvider {
+  return new TemplateProvider({
+    index: buildIndex(config),
+    curated: bundledTemplates,
+    style: { indent: 2, sequenceIndent: config.templateSequenceIndent },
   });
 }
 

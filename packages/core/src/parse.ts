@@ -119,6 +119,14 @@ export function scanDocumentsAccurate(text: string): FileAnalysis {
   return { docs, parseFailed };
 }
 
+/** The sub-document containing a given 0-based line, for cursor-aware features. */
+export function docAtLine(analysis: FileAnalysis, line: number): DocInfo | undefined {
+  return (
+    analysis.docs.find((doc) => line >= doc.startLine && line <= doc.endLine) ??
+    analysis.docs[analysis.docs.length - 1]
+  );
+}
+
 /**
  * `apps/v1` -> `{group:'apps', version:'v1'}`; `v1` -> `{group:'', version:'v1'}`.
  *

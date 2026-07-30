@@ -1,0 +1,265 @@
+{
+  "$comment": "Hand-written template overrides for the kinds people start documents with most often. Generation from JSON Schema only emits `required` fields, and CRDs-catalog schemas carry no top-level `required` at all, so the generated skeletons for these kinds are close to empty. Keys are `group/version/Kind` (empty group for core). `body` lines use LSP snippet syntax and the kubernetes-yaml-formatter style: 2-space indent, sequence items not indented under their key. The consumer appends the final `$0`.",
+  "templates": {
+    "kustomize.config.k8s.io/v1beta1/Kustomization": {
+      "description": "kustomization.yaml with resources and an image override",
+      "body": [
+        "apiVersion: kustomize.config.k8s.io/v1beta1",
+        "kind: Kustomization",
+        "namespace: ${1:default}",
+        "resources:",
+        "- ${2:deployment.yaml}",
+        "- ${3:service.yaml}",
+        "images:",
+        "- name: ${4:app}",
+        "  newTag: ${5:1.0.0}"
+      ]
+    },
+    "kustomize.toolkit.fluxcd.io/v1/Kustomization": {
+      "description": "Flux Kustomization reconciling a path from a source",
+      "body": [
+        "apiVersion: kustomize.toolkit.fluxcd.io/v1",
+        "kind: Kustomization",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:flux-system}",
+        "spec:",
+        "  interval: ${3:20m0s}",
+        "  path: ${4:./apps/base}",
+        "  prune: true",
+        "  wait: true",
+        "  sourceRef:",
+        "    kind: ${5|OCIRepository,GitRepository,Bucket|}",
+        "    name: ${6:flux-system}",
+        "    namespace: flux-system",
+        "  dependsOn:",
+        "  - name: ${7:infra-controllers}"
+      ]
+    },
+    "helm.toolkit.fluxcd.io/v2/HelmRelease": {
+      "description": "Flux HelmRelease with a HelmRepository source",
+      "body": [
+        "apiVersion: helm.toolkit.fluxcd.io/v2",
+        "kind: HelmRelease",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "spec:",
+        "  interval: ${3:20m0s}",
+        "  chart:",
+        "    spec:",
+        "      chart: ${1}",
+        "      version: ${4:1.0.0}",
+        "      sourceRef:",
+        "        kind: HelmRepository",
+        "        name: ${1}",
+        "        namespace: flux-system",
+        "  install:",
+        "    createNamespace: true",
+        "    remediation:",
+        "      retries: 3",
+        "  values: {}"
+      ]
+    },
+    "source.toolkit.fluxcd.io/v1/HelmRepository": {
+      "description": "Flux HelmRepository pointing at a chart index",
+      "body": [
+        "apiVersion: source.toolkit.fluxcd.io/v1",
+        "kind: HelmRepository",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:flux-system}",
+        "spec:",
+        "  interval: ${3:1h0m0s}",
+        "  url: ${4:https://charts.example.com}"
+      ]
+    },
+    "source.toolkit.fluxcd.io/v1/OCIRepository": {
+      "description": "Flux OCIRepository pinned to an image tag",
+      "body": [
+        "apiVersion: source.toolkit.fluxcd.io/v1",
+        "kind: OCIRepository",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:flux-system}",
+        "spec:",
+        "  interval: ${3:20m0s}",
+        "  url: oci://${4:ghcr.io/org/repo}",
+        "  ref:",
+        "    tag: ${5:1.0.0}"
+      ]
+    },
+    "/v1/Namespace": {
+      "description": "Namespace with a Pod Security Admission level",
+      "body": [
+        "apiVersion: v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name: ${1:name}",
+        "  labels:",
+        "    app.kubernetes.io/name: ${1}",
+        "    pod-security.kubernetes.io/enforce: ${2|baseline,restricted,privileged|}"
+      ]
+    },
+    "/v1/ServiceAccount": {
+      "description": "ServiceAccount with token automounting turned off",
+      "body": [
+        "apiVersion: v1",
+        "kind: ServiceAccount",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "  labels:",
+        "    app.kubernetes.io/name: ${1}",
+        "automountServiceAccountToken: ${3|false,true|}"
+      ]
+    },
+    "/v1/Service": {
+      "description": "Service selecting pods by app.kubernetes.io/name",
+      "body": [
+        "apiVersion: v1",
+        "kind: Service",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "  labels:",
+        "    app.kubernetes.io/name: ${1}",
+        "spec:",
+        "  type: ${3|ClusterIP,NodePort,LoadBalancer|}",
+        "  selector:",
+        "    app.kubernetes.io/name: ${1}",
+        "  ports:",
+        "  - name: ${4:http}",
+        "    port: ${5:80}",
+        "    targetPort: ${6:http}",
+        "    protocol: TCP"
+      ]
+    },
+    "/v1/ConfigMap": {
+      "description": "ConfigMap with a literal key and an embedded file",
+      "body": [
+        "apiVersion: v1",
+        "kind: ConfigMap",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "data:",
+        "  ${3:key}: ${4:value}",
+        "  ${5:config.yaml}: |",
+        "    ${6:setting: value}"
+      ]
+    },
+    "/v1/Secret": {
+      "description": "Secret using stringData so values stay readable",
+      "body": [
+        "apiVersion: v1",
+        "kind: Secret",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "type: ${3|Opaque,kubernetes.io/tls,kubernetes.io/dockerconfigjson,kubernetes.io/basic-auth|}",
+        "stringData:",
+        "  ${4:key}: ${5:value}"
+      ]
+    },
+    "apps/v1/Deployment": {
+      "description": "Deployment with a single container and matching selector labels",
+      "body": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "spec:",
+        "  replicas: ${3:1}",
+        "  selector:",
+        "    matchLabels:",
+        "      app.kubernetes.io/name: ${1}",
+        "  template:",
+        "    metadata:",
+        "      labels:",
+        "        app.kubernetes.io/name: ${1}",
+        "    spec:",
+        "      containers:",
+        "      - name: ${1}",
+        "        image: ${4:nginx}:${5:1.27}",
+        "        ports:",
+        "        - name: http",
+        "          containerPort: ${6:8080}"
+      ]
+    },
+    "external-secrets.io/v1/ExternalSecret": {
+      "description": "ExternalSecret pulling one key from a SecretStore",
+      "body": [
+        "apiVersion: external-secrets.io/v1",
+        "kind: ExternalSecret",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "spec:",
+        "  refreshInterval: ${3:1h0m0s}",
+        "  secretStoreRef:",
+        "    kind: ${4|ClusterSecretStore,SecretStore|}",
+        "    name: ${5:secret-store}",
+        "  target:",
+        "    name: ${1}",
+        "    creationPolicy: Owner",
+        "  data:",
+        "  - secretKey: ${6:key}",
+        "    remoteRef:",
+        "      key: ${7:path/to/secret}",
+        "      property: ${8:field}"
+      ]
+    },
+    "gateway.networking.k8s.io/v1/HTTPRoute": {
+      "description": "HTTPRoute attaching a path prefix to a Gateway",
+      "body": [
+        "apiVersion: gateway.networking.k8s.io/v1",
+        "kind: HTTPRoute",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "spec:",
+        "  parentRefs:",
+        "  - group: gateway.networking.k8s.io",
+        "    kind: Gateway",
+        "    name: ${3:gateway}",
+        "    namespace: ${4:gateway-system}",
+        "  hostnames:",
+        "  - ${5:app.example.com}",
+        "  rules:",
+        "  - matches:",
+        "    - path:",
+        "        type: PathPrefix",
+        "        value: ${6:/}",
+        "    backendRefs:",
+        "    - name: ${7:service}",
+        "      port: ${8:80}"
+      ]
+    },
+    "networking.k8s.io/v1/NetworkPolicy": {
+      "description": "NetworkPolicy allowing ingress from one pod selector",
+      "body": [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata:",
+        "  name: ${1:name}",
+        "  namespace: ${2:default}",
+        "spec:",
+        "  podSelector:",
+        "    matchLabels:",
+        "      app.kubernetes.io/name: ${3:app}",
+        "  policyTypes:",
+        "  - Ingress",
+        "  ingress:",
+        "  - from:",
+        "    - podSelector:",
+        "        matchLabels:",
+        "          app.kubernetes.io/name: ${4:client}",
+        "    ports:",
+        "    - port: ${5:8080}",
+        "      protocol: TCP"
+      ]
+    }
+  }
+}

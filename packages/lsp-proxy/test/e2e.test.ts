@@ -94,6 +94,14 @@ class TestClient {
     });
   }
 
+  async codeLensTitles(uri: string): Promise<string[]> {
+    const lenses = await this.connection.sendRequest<Array<{ command?: { title: string } }>>(
+      'textDocument/codeLens',
+      { textDocument: { uri } },
+    );
+    return (lenses ?? []).map((lens) => lens.command?.title ?? '');
+  }
+
   async completion(uri: string, line: number, character: number): Promise<string[]> {
     const result = await this.connection.sendRequest<{ items?: CompletionItem[] } | CompletionItem[]>(
       'textDocument/completion',
@@ -189,6 +197,18 @@ describe('kubeschema-lsp end to end', () => {
     expect(labels).toContain('chart');
     expect(labels).toContain('interval');
     expect(labels).not.toContain('replicas');
+  });
+
+  it('labels the schema with the kind rather than the schema filename', async () => {
+    const uri = 'file:///tmp/kubeschema-e2e/labelled.yaml';
+    client.didOpen(uri, 'apiVersion: source.toolkit.fluxcd.io/v1\nkind: HelmRepository\nmetadata:\n  name: jetstack\n');
+
+    await client.waitForDiagnostics(uri, () => true);
+    const titles = await client.codeLensTitles(uri);
+
+    // The name has to ride on the schemaSequence entry: the wrapper is discarded before
+    // getSchemaTitle runs, and without it this reads "helmrepository_v1.json".
+    expect(titles.join(' ')).toContain('source.toolkit.fluxcd.io/v1 HelmRepository');
   });
 
   it('re-resolves when the kind changes', async () => {

@@ -34,7 +34,7 @@ const DEPLOYMENT = 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: we
 const NAMESPACE = 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: demo\n';
 const HELM_RELEASE = 'apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata:\n  name: cert-manager\n';
 
-function payloadOf(text: string, uri = 'file:///repo/a.yaml'): { title: string; schemaSequence: unknown[] } {
+function payloadOf(text: string, uri = 'file:///repo/a.yaml'): { schemaSequence: unknown[] } {
   const result = resolver().resolveFile(uri, text);
   expect(result).not.toBeNull();
   return JSON.parse(result!.payload);
@@ -45,15 +45,27 @@ describe('SchemaResolver', () => {
     const payload = payloadOf([NAMESPACE, HELM_RELEASE, DEPLOYMENT].join('---\n'));
 
     expect(payload.schemaSequence).toEqual([
-      { $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.core.v1.Namespace' },
-      { $ref: 'https://crd.example/helm.toolkit.fluxcd.io/helmrelease_v2.json' },
-      { $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.apps.v1.Deployment' },
+      {
+        name: 'v1 Namespace',
+        $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.core.v1.Namespace',
+      },
+      {
+        name: 'helm.toolkit.fluxcd.io/v2 HelmRelease',
+        $ref: 'https://crd.example/helm.toolkit.fluxcd.io/helmrelease_v2.json',
+      },
+      {
+        name: 'apps/v1 Deployment',
+        $ref: 'https://core.example/v1.34.1-standalone-strict/_definitions.json#/definitions/io.k8s.api.apps.v1.Deployment',
+      },
     ]);
   });
 
-  it('titles a single-kind file with its GVK, for the language server status bar', () => {
-    expect(payloadOf(DEPLOYMENT).title).toBe('apps/v1 Deployment');
-    expect(payloadOf([NAMESPACE, HELM_RELEASE].join('---\n')).title).toBe('2 kinds');
+  it('names each entry so the code lens reads the kind, not the schema filename', () => {
+    // getSchemaTitle reads `name` off whichever schema ends up applied, so it has to be on the
+    // sequence entry — the wrapper is gone by then.
+    const [entry] = payloadOf(DEPLOYMENT).schemaSequence as Array<{ name: string }>;
+
+    expect(entry!.name).toBe('apps/v1 Deployment');
   });
 
   it('uses a permissive `true` for a resource it cannot resolve, not a guessed URL', () => {
