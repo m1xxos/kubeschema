@@ -1,0 +1,14 @@
+[
+  {
+    "gvk": "kustomize.config.k8s.io/v1beta1/Kustomization",
+    "url": "https://www.schemastore.org/kustomization.json",
+    "name": "kustomization.yaml (SchemaStore)",
+    "comment": "Kustomize's own Kustomization is in neither CRDs-catalog nor kubernetes-json-schema. It is also the single highest-volume kind in a typical Flux repo, and it collides by name with kustomize.toolkit.fluxcd.io/v1 Kustomization — the collision content-based resolution exists to solve."
+  },
+  {
+    "gvk": "kustomize.config.k8s.io/v1alpha1/Component",
+    "url": "https://www.schemastore.org/kustomization.json",
+    "name": "kustomize Component",
+    "comment": "Components accept the same field set as a Kustomization; SchemaStore has no dedicated schema."
+  }
+]

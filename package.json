@@ -1,0 +1,36 @@
+{
+  "name": "kubeschema-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Content-driven Kubernetes/CRD JSON schemas for VSCode and Zed",
+  "license": "MIT",
+  "author": "m1xxos",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/m1xxos/k8s-coding-extension.git"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:index": "pnpm --filter @kubeschema/core build && pnpm --filter @kubeschema/build-index start",
+    "coverage": "pnpm --filter @kubeschema/core build && pnpm --filter @kubeschema/coverage start",
+    "clean": "pnpm -r exec rm -rf dist && rm -rf node_modules/.cache"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

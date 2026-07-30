@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "comment": "Emit is tsup's job; tsc only typechecks, so no rootDir/outDir here — that lets tests sit outside src.",
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}

@@ -1,0 +1,23 @@
+node_modules/
+dist/
+out/
+*.vsix
+*.tgz
+
+# Rust / Zed extension
+target/
+extensions/zed/grammars/
+
+# caches
+.cache/
+*.tsbuildinfo
+.vitest/
+# test-coverage output at the repo root only — `tools/coverage/` is a real package
+/coverage/
+
+# regenerated on every index build; read it, do not commit it
+tools/build-index/data/casing-misses.txt
+
+# scratch
+tmp/
+.DS_Store
