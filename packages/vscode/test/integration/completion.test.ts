@@ -6,8 +6,10 @@ import {
   activateExtension,
   completionLabels,
   delay,
+  findLine,
   openFixture,
   revert,
+  typeWordAndAccept,
   typingOpensSuggestWidget,
 } from './helpers';
 
@@ -82,6 +84,20 @@ describe('completion in a real editor', () => {
 
     await revert(editor);
     assert.ok(probe.opened, `no suggest widget while typing a field name: ${JSON.stringify(probe)}`);
+  });
+
+  it('offers schema fields, not words scraped from open files', async () => {
+    // The list opened but filled with word-based suggestions — `chart:`, quoted values, even a URL
+    // from another tab — because every keystroke restarted the session and cancelled the language
+    // server request. Typing a whole word is what exposes it.
+    const editor = await openFixture('helmrelease.yaml');
+    const spec = findLine(editor.document, /^spec:/);
+    await editor.edit((edit) => edit.insert(new vscode.Position(spec + 1, 0), '  \n'));
+
+    const result = await typeWordAndAccept(editor, new vscode.Position(spec + 1, 2), 'cha');
+    await revert(editor);
+
+    assert.match(result.line.trim(), /^chartRef/, `expected a schema field, got "${result.line.trim()}"`);
   });
 
   it('stops opening it when kubeschema.autoSuggest is off', async () => {

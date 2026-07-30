@@ -40,6 +40,11 @@
     }
   },
   "contributes": {
+    "configurationDefaults": {
+      "[yaml]": {
+        "editor.wordBasedSuggestions": "off"
+      }
+    },
     "configuration": {
       "title": "Kubeschema",
       "properties": {

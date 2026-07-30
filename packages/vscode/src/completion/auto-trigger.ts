@@ -1,7 +1,14 @@
 import * as vscode from 'vscode';
 
-/** Long enough not to fire mid-burst, short enough to feel immediate. */
-const DEBOUNCE_MS = 120;
+/**
+ * Long enough to land after a burst of typing, short enough to feel immediate.
+ *
+ * The value is load-bearing. Triggering while the user is still typing opens the session against a
+ * prefix that no longer exists a moment later, and the language server returns nothing for a bare
+ * indented line — so the list ends up holding only VSCode's instant word-based suggestions, which
+ * is how `chart:` and a URL from another tab came to be offered as if they were schema fields.
+ */
+const DEBOUNCE_MS = 250;
 
 /** A key position: only leading whitespace, then the word being typed. */
 const KEY_POSITION = /^\s*[A-Za-z][\w.-]*$/;
@@ -52,6 +59,9 @@ export class SuggestAutoTrigger implements vscode.Disposable {
     const prefix = event.document.lineAt(position.line).text.slice(0, position.character);
     if (!KEY_POSITION.test(prefix)) return;
 
+    // Every keystroke reschedules rather than triggers, so a burst of typing produces exactly one
+    // request — issued once the word is fully typed, when the language server has a prefix it can
+    // actually answer.
     this.schedule();
   }
 

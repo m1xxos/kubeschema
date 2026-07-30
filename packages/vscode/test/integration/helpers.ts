@@ -100,6 +100,47 @@ export interface TypingProbe {
   available: string[];
 }
 
+/**
+ * Types `text` one character at a time, the way a person does, then accepts whatever is selected.
+ *
+ * Typing character by character matters: an auto-trigger that fires on every keystroke restarts
+ * the suggest session each time and cancels the language server request still in flight, leaving
+ * only VSCode's instant word-based suggestions. Sending the whole word at once never reproduces
+ * that.
+ */
+export async function typeWordAndAccept(
+  editor: vscode.TextEditor,
+  position: vscode.Position,
+  word: string,
+  retrigger = false,
+): Promise<{ line: string; accepted: boolean }> {
+  const focused = await vscode.window.showTextDocument(editor.document, { preview: false });
+  focused.selection = new vscode.Selection(position, position);
+  await delay(400);
+
+  for (const character of word) {
+    await vscode.commands.executeCommand('type', { text: character });
+    await delay(120);
+  }
+  await delay(1500);
+
+  // Stands in for the user pressing Ctrl+Space after typing, to tell "the items never arrived"
+  // apart from "the session started before they were available".
+  if (retrigger) {
+    await vscode.commands.executeCommand('editor.action.triggerSuggest');
+    await delay(1500);
+  }
+
+  const before = editor.document.getText();
+  await vscode.commands.executeCommand('acceptSelectedSuggestion');
+  await delay(400);
+
+  return {
+    line: editor.document.lineAt(position.line).text,
+    accepted: editor.document.getText() !== before,
+  };
+}
+
 export async function typingOpensSuggestWidget(
   editor: vscode.TextEditor,
   position: vscode.Position,
