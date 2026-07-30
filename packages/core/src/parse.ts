@@ -1,4 +1,4 @@
-import { parseAllDocuments, isMap, isScalar } from 'yaml';
+import { isCollection, isMap, isScalar, parseAllDocuments, visit, type Document } from 'yaml';
 import type { DocInfo, FileAnalysis, GVK } from './types.js';
 
 /**
@@ -50,7 +50,7 @@ export function scanDocumentsFast(text: string): FileAnalysis {
       continue;
     }
 
-    if (line.includes('{{')) current.hasGoTemplate = true;
+    if (line.includes('{{')) current.hasBraces = true;
     if (!current.hasSubstitution && SUBSTITUTION_RE.test(line)) current.hasSubstitution = true;
 
     if (!isBlankOrComment(line)) {
@@ -101,9 +101,12 @@ export function scanDocumentsAccurate(text: string): FileAnalysis {
 
     const info = newDoc(i, startLine);
     info.endLine = endLine;
-    info.hasGoTemplate = body.includes('{{');
+    info.hasBraces = body.includes('{{');
     info.hasSubstitution = SUBSTITUTION_RE.test(body);
     info.isEmpty = doc.contents == null;
+    // Per-document, because one templated document must not disqualify its neighbours.
+    info.parseFailed = doc.errors.length > 0;
+    info.templated = info.hasBraces && (info.parseFailed || hasStructuralBraces(doc, clean));
 
     if (isMap(doc.contents)) {
       info.apiVersion = topLevelString(doc, 'apiVersion');
@@ -153,6 +156,34 @@ export function normalizeApiVersion(apiVersion: string, kind: string | undefined
   return { group, version, kind };
 }
 
+/**
+ * True when `{{` is part of the document's structure rather than the contents of a string.
+ *
+ * Parse errors alone are not enough: `name: {{ .Release.Name }}` parses cleanly, because YAML
+ * reads `{{ … }}` as a nested flow mapping. It is still a Helm template, and validating it would
+ * report "expected string, got object" on a field the user never wrote wrong.
+ *
+ * Going through the AST rather than matching text is what keeps quoted values and block scalars
+ * safe — `ca: '{{ index . "ca.crt" }}'` is a string node, and a Grafana dashboard's embedded JSON
+ * with `{{instance}}` in it is one too. Only a *collection* whose source starts with `{{` means
+ * the braces are load-bearing YAML.
+ */
+function hasStructuralBraces(doc: Document.Parsed, text: string): boolean {
+  let found = false;
+
+  visit(doc, (_key, node) => {
+    if (found) return visit.BREAK;
+    if (!isCollection(node) || !node.flow || !node.range) return undefined;
+    if (text.startsWith('{{', node.range[0])) {
+      found = true;
+      return visit.BREAK;
+    }
+    return undefined;
+  });
+
+  return found;
+}
+
 const SUBSTITUTION_RE = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/;
 
 function newDoc(index: number, startLine: number): DocInfo {
@@ -160,7 +191,7 @@ function newDoc(index: number, startLine: number): DocInfo {
     index,
     startLine,
     endLine: startLine,
-    hasGoTemplate: false,
+    hasBraces: false,
     hasSubstitution: false,
     isEmpty: true,
   };

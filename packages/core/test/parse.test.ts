@@ -83,17 +83,27 @@ describe.each(scanners)('scanDocuments%s', (_name, scan) => {
     expect(docs[0]!.gvk).toEqual({ group: '', version: 'v1', kind: 'Service' });
   });
 
-  it('flags Go templates', () => {
+  it('flags braces without deciding what they mean', () => {
     const { docs } = scan('apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}\n');
 
-    expect(docs[0]!.hasGoTemplate).toBe(true);
+    expect(docs[0]!.hasBraces).toBe(true);
+  });
+
+  it('flags braces inside a quoted value too, though that is valid YAML', () => {
+    // external-secrets writes Go template expressions in quoted values as a supported feature.
+    const { docs } = scan(
+      'apiVersion: external-secrets.io/v1alpha1\nkind: PushSecret\nspec:\n  template:\n    data:\n      ca: \'{{ index . "ca.crt" }}\'\n',
+    );
+
+    expect(docs[0]!.hasBraces).toBe(true);
+    expect(docs[0]!.gvk?.kind).toBe('PushSecret');
   });
 
   it('flags Flux postBuild substitutions', () => {
     const { docs } = scan('apiVersion: v1\nkind: Namespace\nmetadata:\n  name: ${CLUSTER_NAME}\n');
 
     expect(docs[0]!.hasSubstitution).toBe(true);
-    expect(docs[0]!.hasGoTemplate).toBe(false);
+    expect(docs[0]!.hasBraces).toBe(false);
   });
 
   it('marks an empty document as empty', () => {

@@ -4,7 +4,7 @@ import { extname, join, relative, resolve } from 'node:path';
 import {
   gvkKey,
   SchemaIndex,
-  scanDocumentsFast,
+  SchemaResolver,
   type DocInfo,
   type SchemaIndexData,
   type SchemaSource,
@@ -45,13 +45,14 @@ function candidates(stats: Stats): number {
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const index = SchemaIndex.load(indexData as unknown as SchemaIndexData);
+  const resolver = new SchemaResolver({ index });
 
   console.log(`index:   ${index.size} GVKs, kubernetes ${index.kubernetesVersion}`);
   console.log(`corpus:  ${options.dir}\n`);
 
   const stats = emptyStats();
   for await (const file of walk(options.dir)) {
-    await scanFile(file, index, stats, options);
+    await scanFile(file, resolver, stats, options);
   }
 
   report(stats, options);
@@ -66,41 +67,46 @@ async function main(): Promise<void> {
   }
 }
 
-async function scanFile(file: string, index: SchemaIndex, stats: Stats, options: Options): Promise<void> {
+/**
+ * Runs the real resolver rather than a copy of its rules, so this measures what an editor would
+ * actually get. An earlier version reimplemented the "is it a template" check here and reported a
+ * coverage number the extension did not deliver.
+ */
+async function scanFile(file: string, resolver: SchemaResolver, stats: Stats, options: Options): Promise<void> {
   const text = await readFile(file, 'utf8');
   stats.files++;
 
-  const { docs } = scanDocumentsFast(text);
-  if (docs.every((d) => d.hasGoTemplate || d.isEmpty) && docs.some((d) => d.hasGoTemplate)) {
+  const resolution = resolver.resolveFile(`file://${file}`, text);
+  if (!resolution) {
     stats.filesSkipped++;
     return;
   }
 
-  for (const doc of docs) {
+  for (const doc of resolution.docs) {
     stats.documents++;
 
-    if (doc.isEmpty) {
-      stats.docsEmpty++;
-      continue;
-    }
-    if (doc.hasGoTemplate) {
-      stats.docsGoTemplate++;
-      continue;
-    }
-    if (!doc.gvk) {
-      stats.docsNoGvk++;
+    if (doc.ref) {
+      stats.resolved++;
+      stats.bySource[doc.ref.source]++;
+      stats.urls.add(doc.ref.url);
       continue;
     }
 
-    const ref = index.lookup(doc.gvk);
-    if (ref) {
-      stats.resolved++;
-      stats.bySource[ref.source]++;
-      stats.urls.add(ref.url);
-    } else {
-      const key = gvkKey(doc.gvk);
-      stats.unresolved.set(key, (stats.unresolved.get(key) ?? 0) + 1);
-      if (options.verbose) console.log(`  unresolved ${key}  ${describeLocation(file, options.dir, doc)}`);
+    switch (doc.reason) {
+      case 'empty':
+        stats.docsEmpty++;
+        break;
+      case 'go-template':
+        stats.docsGoTemplate++;
+        break;
+      case 'no-gvk':
+        stats.docsNoGvk++;
+        break;
+      default: {
+        const key = doc.doc.gvk ? gvkKey(doc.doc.gvk) : 'unknown';
+        stats.unresolved.set(key, (stats.unresolved.get(key) ?? 0) + 1);
+        if (options.verbose) console.log(`  unresolved ${key}  ${describeLocation(file, options.dir, doc.doc)}`);
+      }
     }
   }
 }

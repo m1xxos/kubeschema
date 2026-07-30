@@ -45,12 +45,25 @@ export interface DocInfo {
   startLine: number;
   /** 0-based, inclusive. */
   endLine: number;
-  /** Document contains `{{` — a Go/Helm template, not plain YAML. */
-  hasGoTemplate: boolean;
+  /**
+   * Document contains `{{`.
+   *
+   * On its own this says nothing about whether the document is a Helm template: external-secrets
+   * puts Go template expressions inside quoted values as a supported feature, and those parse
+   * perfectly well. Only {@link parseFailed} settles it.
+   */
+  hasBraces: boolean;
   /** Document contains a `${VAR}` substitution placeholder (Flux postBuild.substitute). */
   hasSubstitution: boolean;
   /** No content other than comments and whitespace. */
   isEmpty: boolean;
+  /** Set by the accurate scanner only: the document is not valid YAML. */
+  parseFailed?: boolean;
+  /**
+   * Set by the accurate scanner only: the braces are load-bearing YAML rather than string
+   * contents, i.e. this really is a Go/Helm template and not a manifest that merely mentions one.
+   */
+  templated?: boolean;
 }
 
 export interface FileAnalysis {

@@ -109,12 +109,50 @@ describe('SchemaResolver', () => {
     expect(ignoring.resolveFile('file:///repo/apps/x.yaml', DEPLOYMENT)).not.toBeNull();
   });
 
-  it('skips Go-templated documents', () => {
+  it('skips a Helm template, which is not valid YAML', () => {
+    // Unquoted `{{` opens a YAML flow mapping, so this genuinely does not parse.
     const text = 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n';
 
     expect(resolver().resolveFile('file:///repo/tpl.yaml', text)).toBeNull();
     expect(JSON.parse(resolver({ skipGoTemplates: false }).resolveFile('file:///repo/tpl.yaml', text)!.payload)
       .schemaSequence).toHaveLength(1);
+  });
+
+  it('skips template control directives', () => {
+    const text = '{{- if .Values.enabled }}\napiVersion: apps/v1\nkind: Deployment\n{{- end }}\n';
+
+    expect(resolver().resolveFile('file:///repo/chart.yaml', text)).toBeNull();
+  });
+
+  it('keeps a resource whose braces sit inside a quoted value', () => {
+    // external-secrets renders Go templates server-side; the manifest itself is valid YAML, and
+    // treating it as a chart template silently strips its schema.
+    const text = [
+      'apiVersion: apps/v1',
+      'kind: Deployment',
+      'metadata:',
+      '  name: web',
+      'spec:',
+      '  template:',
+      '    data:',
+      `      ca: '{{ index . "ca.crt" | toString }}'`,
+    ].join('\n');
+
+    const result = resolver().resolveFile('file:///repo/push-secret.yaml', text);
+
+    expect(result).not.toBeNull();
+    expect(result!.docs[0]!.ref?.displayName).toBe('apps/v1 Deployment');
+  });
+
+  it('lets one templated document disqualify only itself', () => {
+    const text = [DEPLOYMENT, 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n'].join(
+      '---\n',
+    );
+
+    const result = resolver().resolveFile('file:///repo/mixed.yaml', text)!;
+
+    expect(result.docs[0]!.ref?.displayName).toBe('apps/v1 Deployment');
+    expect(result.docs[1]!.reason).toBe('go-template');
   });
 
   it('keeps the content URI stable while the body is edited', () => {

@@ -1,5 +1,5 @@
 import { Lru } from './lru.js';
-import { scanDocumentsFast } from './parse.js';
+import { scanDocumentsAccurate, scanDocumentsFast } from './parse.js';
 import { refUrl, type SchemaIndex } from './schema-index.js';
 import type { DocInfo, ResolvedRef, UnresolvedReason } from './types.js';
 
@@ -28,7 +28,7 @@ export interface ResolverOptions {
   index: SchemaIndex;
   /** Paths the user excluded. Called with the document URI. */
   ignore?: (uri: string) => boolean;
-  /** Treat documents containing `{{` as un-schemable. Defaults to true. */
+  /** Skip documents that are Go/Helm templates rather than YAML. Defaults to true. */
   skipGoTemplates?: boolean;
   /** Cap on the `contentUri` -> payload cache. Defaults to 256. */
   cacheSize?: number;
@@ -45,11 +45,14 @@ export interface ResolverOptions {
 export class SchemaResolver {
   private readonly payloads: Lru<string, string>;
   private readonly latest = new Map<string, FileResolution>();
+  /** Content hash -> indices of sub-documents that failed to parse. */
+  private readonly templateVerdicts: Lru<string, Set<number>>;
   private options: ResolverOptions;
 
   constructor(options: ResolverOptions) {
     this.options = options;
     this.payloads = new Lru(options.cacheSize ?? 256);
+    this.templateVerdicts = new Lru(64);
   }
 
   get index(): SchemaIndex {
@@ -76,10 +79,11 @@ export class SchemaResolver {
 
     const skipGoTemplates = this.options.skipGoTemplates ?? true;
     const { docs } = scanDocumentsFast(text);
+    const isTemplate = this.templateDetector(text, skipGoTemplates);
 
     const resolutions: DocResolution[] = docs.map((doc) => {
       if (doc.isEmpty) return { doc, reason: 'empty' as const };
-      if (skipGoTemplates && doc.hasGoTemplate) return { doc, reason: 'go-template' as const };
+      if (isTemplate(doc)) return { doc, reason: 'go-template' as const };
       if (!doc.gvk) return { doc, reason: 'no-gvk' as const };
 
       const ref = this.options.index.lookup(doc.gvk);
@@ -102,6 +106,34 @@ export class SchemaResolver {
     return resolution;
   }
 
+  /**
+   * Decides which documents are Go/Helm templates rather than YAML.
+   *
+   * Containing `{{` is not the test. external-secrets puts Go template expressions inside quoted
+   * values — `'{{ index . "ca.crt" | toString }}'` — as a supported feature, and treating that as
+   * a template silently strips the schema from real resources (17 of them in one homelab repo).
+   * The accurate scanner decides by looking at where the braces sit in the parsed document.
+   *
+   * That parse only runs for texts containing `{{` in the first place, and the verdict is cached
+   * by content, so the common case never pays for it.
+   */
+  private templateDetector(text: string, enabled: boolean): (doc: DocInfo) => boolean {
+    if (!enabled || !text.includes('{{')) return () => false;
+
+    const key = hash(text);
+    let templated = this.templateVerdicts.get(key);
+
+    if (!templated) {
+      templated = new Set<number>();
+      for (const doc of scanDocumentsAccurate(text).docs) {
+        if (doc.templated) templated.add(doc.index);
+      }
+      this.templateVerdicts.set(key, templated);
+    }
+
+    return (doc) => doc.hasBraces && templated!.has(doc.index);
+  }
+
   /** Answers `custom/schema/content`. Memory only — never throws, never blocks. */
   contentFor(contentUri: string): string {
     return this.payloads.get(contentUri) ?? PERMISSIVE_PAYLOAD;
@@ -119,6 +151,7 @@ export class SchemaResolver {
   clear(): void {
     this.payloads.clear();
     this.latest.clear();
+    this.templateVerdicts.clear();
   }
 }
 

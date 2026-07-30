@@ -1,22 +1,12 @@
 import { docAtLine, scanDocumentsFast, type TemplateProvider, type TemplateSuggestion } from '@kubeschema/core';
 import * as vscode from 'vscode';
 
-/**
- * Every character that can start a YAML key, registered as a completion trigger.
- *
- * yaml-language-server advertises `completionProvider: {resolveProvider: false}` — no trigger
- * characters at all — so the suggest widget only ever opens through `editor.quickSuggestions`.
- * When that does not fire, typing produces nothing and only Ctrl+Space works. Registering these
- * makes VSCode open the widget on each keystroke, and once it is open every provider is asked,
- * so the schema's own field suggestions appear alongside ours.
- */
-export const TRIGGER_CHARACTERS = [
-  ...'abcdefghijklmnopqrstuvwxyz',
-  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-  '-',
-  '.',
-  '/',
-];
+// Deliberately registered with no trigger characters. An earlier version registered every letter,
+// hoping to force the suggest widget open on each keystroke. It does the opposite: VSCode passes
+// `completionOptions.providerFilter` when a trigger character fires, so only the providers that
+// registered that character are asked — which meant every letter started a session that queried
+// this provider alone, got nothing back for a document that already has a `kind:`, and showed no
+// widget at all.
 
 /**
  * Offers whole-resource skeletons while a document is still empty.

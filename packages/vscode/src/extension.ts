@@ -2,7 +2,7 @@ import { SchemaIndex, SchemaResolver, SCHEME, TemplateProvider } from '@kubesche
 import * as vscode from 'vscode';
 
 import { bundledIndexData, bundledTemplates } from './bundled-index.js';
-import { TemplateCompletionProvider, TRIGGER_CHARACTERS } from './completion/templates.js';
+import { TemplateCompletionProvider } from './completion/templates.js';
 import { createIgnoreMatcher, readConfig, type KubeschemaConfig } from './config.js';
 import { getTextSync } from './documents.js';
 import {
@@ -81,7 +81,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.workspace.registerTextDocumentContentProvider(REPORT_SCHEME, reports),
 
-    vscode.languages.registerCompletionItemProvider({ language: 'yaml' }, templates, ...TRIGGER_CHARACTERS),
+    vscode.languages.registerCompletionItemProvider({ language: 'yaml' }, templates),
 
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('kubeschema')) rebuild();
