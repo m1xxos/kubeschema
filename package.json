@@ -20,7 +20,9 @@
     "test:watch": "vitest",
     "build:index": "pnpm --filter @kubeschema/core build && pnpm --filter @kubeschema/build-index start",
     "coverage": "pnpm --filter @kubeschema/core build && pnpm --filter @kubeschema/coverage start",
-    "clean": "pnpm -r exec rm -rf dist && rm -rf node_modules/.cache"
+    "clean": "pnpm -r exec rm -rf dist && rm -rf node_modules/.cache",
+    "zed:build": "cargo build --release --target wasm32-wasip2 --manifest-path extensions/zed/Cargo.toml",
+    "zed:check": "node scripts/check-zed-extension.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
