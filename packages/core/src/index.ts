@@ -6,3 +6,4 @@ export * from './resolve.js';
 export * from './lru.js';
 export * from './templates/index.js';
 export * from './fetch/cache.js';
+export * from './completion/gvk.js';

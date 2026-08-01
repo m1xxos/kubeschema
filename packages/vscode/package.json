@@ -161,6 +161,16 @@
         "command": "kubeschema.diagnoseCompletion",
         "title": "Diagnose Completion for Current File",
         "category": "Kubeschema"
+      },
+      {
+        "command": "kubeschema.refreshIndex",
+        "title": "Refresh Schema Index",
+        "category": "Kubeschema"
+      },
+      {
+        "command": "kubeschema.resetIndex",
+        "title": "Use the Bundled Schema Index",
+        "category": "Kubeschema"
       }
     ],
     "menus": {
@@ -182,7 +192,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "package": "vsce package --no-dependencies --out dist/kubeschema-0.1.0.vsix",
     "test:integration": "tsc -p tsconfig.test.json && vscode-test",
-    "pretest:integration": "pnpm build"
+    "pretest:integration": "pnpm --filter @kubeschema/core build && pnpm build"
   },
   "dependencies": {
     "@kubeschema/core": "workspace:*",

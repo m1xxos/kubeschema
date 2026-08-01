@@ -1,11 +1,13 @@
-import { SchemaIndex, SchemaResolver, SCHEME, TemplateProvider } from '@kubeschema/core';
+import { SchemaIndex, SchemaResolver, SCHEME, TemplateProvider, type SchemaIndexData } from '@kubeschema/core';
 import * as vscode from 'vscode';
 
 import { bundledIndexData, bundledTemplates } from './bundled-index.js';
 import { SuggestAutoTrigger } from './completion/auto-trigger.js';
+import { GvkCompletionProvider } from './completion/gvk.js';
 import { TemplateCompletionProvider } from './completion/templates.js';
 import { createIgnoreMatcher, readConfig, type KubeschemaConfig } from './config.js';
 import { getTextSync } from './documents.js';
+import { countGvks, loadIndex, refreshIndex, resetIndex } from './index-refresh.js';
 import {
   renderCompletionDiagnosis,
   renderCoverageReport,
@@ -34,13 +36,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let ignoreMatcher = createIgnoreMatcher(config.ignore);
   const disabledFiles = new Set(context.workspaceState.get<string[]>(DISABLED_FILES_KEY, []));
 
+  // A previously downloaded index wins over the bundled one, which ages from the day it ships.
+  let indexSource = await loadIndex(context, bundledIndexData);
+
   const resolver = new SchemaResolver({
-    index: buildIndex(config),
+    index: buildIndex(config, indexSource.data),
     ignore: (uri) => !config.enable || disabledFiles.has(uri) || ignoreMatcher(uri),
     skipGoTemplates: config.skipGoTemplates,
   });
 
-  const templates = new TemplateCompletionProvider(buildTemplateProvider(config), config.templatesEnabled);
+  const templates = new TemplateCompletionProvider(buildTemplateProvider(config, indexSource.data), config.templatesEnabled);
+  const gvk = new GvkCompletionProvider(buildIndex(config, indexSource.data));
 
   const autoTrigger = new SuggestAutoTrigger(config.autoSuggest);
   const statusBar = new StatusBar(resolver);
@@ -75,8 +81,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const rebuild = (): void => {
     config = readConfig();
     ignoreMatcher = createIgnoreMatcher(config.ignore);
-    resolver.reconfigure({ index: buildIndex(config), skipGoTemplates: config.skipGoTemplates });
-    templates.update(buildTemplateProvider(config), config.templatesEnabled);
+    resolver.reconfigure({ index: buildIndex(config, indexSource.data), skipGoTemplates: config.skipGoTemplates });
+    templates.update(buildTemplateProvider(config, indexSource.data), config.templatesEnabled);
+    gvk.update(buildIndex(config, indexSource.data));
     autoTrigger.setEnabled(config.autoSuggest);
     statusBar.setEnabled(config.statusBarEnabled);
   };
@@ -85,6 +92,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.registerTextDocumentContentProvider(REPORT_SCHEME, reports),
 
     vscode.languages.registerCompletionItemProvider({ language: 'yaml' }, templates),
+    vscode.languages.registerCompletionItemProvider({ language: 'yaml' }, gvk),
 
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('kubeschema')) rebuild();
@@ -133,6 +141,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await editor.insertSnippet(new vscode.SnippetString(picked.suggestion.snippet));
     }),
 
+    vscode.commands.registerCommand('kubeschema.refreshIndex', async () => {
+      // CRDs appear far more often than extension releases, so the index is fetched separately
+      // from the version that shipped it.
+      await withProgress('Kubeschema: refreshing the schema index…', async () => {
+        try {
+          const before = resolver.index.size;
+          const data = await refreshIndex(context, bundledIndexData);
+          indexSource = { data, origin: 'downloaded', generatedAt: data.generatedAt };
+          rebuild();
+
+          const after = resolver.index.size;
+          const change = after === before ? 'unchanged' : `${before} → ${after}`;
+          void vscode.window.showInformationMessage(
+            `Kubeschema index refreshed: ${countGvks(data)} GVKs (${change}), generated ${data.generatedAt.slice(0, 10)}.`,
+          );
+        } catch (error) {
+          // The previous index is still in place — that is the point of not overwriting on failure.
+          void vscode.window.showErrorMessage(`Kubeschema could not refresh the index: ${(error as Error).message}`);
+        }
+      });
+    }),
+
+    vscode.commands.registerCommand('kubeschema.resetIndex', async () => {
+      await resetIndex(context);
+      indexSource = { data: bundledIndexData, origin: 'bundled', generatedAt: bundledIndexData.generatedAt };
+      rebuild();
+      void vscode.window.showInformationMessage('Kubeschema is back on the index it shipped with.');
+    }),
+
     vscode.commands.registerCommand('kubeschema.toggleForFile', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;
@@ -151,15 +188,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
   );
 
-  output.info(`Kubeschema ready: ${resolver.index.size} GVKs, kubernetes ${resolver.index.kubernetesVersion}`);
+  output.info(
+    `Kubeschema ready: ${resolver.index.size} GVKs, kubernetes ${resolver.index.kubernetesVersion}, ` +
+      `${indexSource.origin} index generated ${indexSource.generatedAt}`,
+  );
 }
 
 export function deactivate(): void {
   // Everything is registered through context.subscriptions.
 }
 
-function buildIndex(config: KubeschemaConfig): SchemaIndex {
-  return SchemaIndex.load(bundledIndexData, {
+function buildIndex(config: KubeschemaConfig, data: SchemaIndexData = bundledIndexData): SchemaIndex {
+  return SchemaIndex.load(data, {
     sources: config.sources,
     kubernetesVersion: config.kubernetesVersion,
     crdCatalogUrl: config.crdCatalogUrl,
@@ -167,9 +207,9 @@ function buildIndex(config: KubeschemaConfig): SchemaIndex {
   });
 }
 
-function buildTemplateProvider(config: KubeschemaConfig): TemplateProvider {
+function buildTemplateProvider(config: KubeschemaConfig, data?: SchemaIndexData): TemplateProvider {
   return new TemplateProvider({
-    index: buildIndex(config),
+    index: buildIndex(config, data),
     curated: bundledTemplates,
     style: { indent: 2, sequenceIndent: config.templateSequenceIndent },
   });
