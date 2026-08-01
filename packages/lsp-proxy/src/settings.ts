@@ -8,6 +8,8 @@ export interface ProxySettings {
   sources: { core: boolean; crdCatalog: boolean; extras: boolean };
   crdCatalogUrl: string;
   schemas: Record<string, string>;
+  /** Serve schema bodies from our own on-disk cache instead of letting the server fetch them. */
+  cache: boolean;
   trace: boolean;
 }
 
@@ -19,6 +21,7 @@ export const DEFAULT_SETTINGS: ProxySettings = {
   sources: { core: true, crdCatalog: true, extras: true },
   crdCatalogUrl: '',
   schemas: {},
+  cache: true,
   trace: false,
 };
 
@@ -50,6 +53,7 @@ export function readSettings(source: unknown, base: ProxySettings = DEFAULT_SETT
     },
     crdCatalogUrl: string(config.crdCatalogUrl, base.crdCatalogUrl),
     schemas: stringRecord(config.schemas, base.schemas),
+    cache: bool(config.cache, base.cache),
     trace: bool(config.trace, base.trace),
   };
 }

@@ -1,4 +1,4 @@
-import { SchemaResolver, SCHEME, type SchemaIndexData } from '@kubeschema/core';
+import { SchemaCache, SchemaResolver, SCHEME, type SchemaIndexData } from '@kubeschema/core';
 import {
   createMessageConnection,
   type MessageConnection,
@@ -15,6 +15,9 @@ import { buildIndex, DEFAULT_SETTINGS, readSettings, type ProxySettings } from '
 const REGISTER_CUSTOM_SCHEMA = 'yaml/registerCustomSchemaRequest';
 const CUSTOM_SCHEMA_REQUEST = 'custom/schema/request';
 const CUSTOM_SCHEMA_CONTENT = 'custom/schema/content';
+/** Makes the server ask us for http(s) schema bodies instead of fetching them itself. */
+const REGISTER_CONTENT_REQUEST = 'yaml/registerContentRequest';
+const CONTENT_REQUEST = 'vscode/content';
 
 export interface ProxyOptions {
   indexData: SchemaIndexData;
@@ -23,6 +26,8 @@ export interface ProxyOptions {
   serverReader: MessageReader;
   serverWriter: MessageWriter;
   settings?: ProxySettings;
+  /** Where fetched schemas are kept so they survive a restart and a lost network. */
+  cacheDir: string;
   log?: (message: string) => void;
 }
 
@@ -49,6 +54,16 @@ export function createProxy(options: ProxyOptions): Proxy {
   let settings = options.settings ?? DEFAULT_SETTINGS;
   let ignoreMatcher = createIgnoreMatcher(settings.ignore);
 
+  const cache = new SchemaCache(options.cacheDir, {
+    // The CRD catalog is served from raw.githubusercontent, which rate-limits; the project also
+    // publishes the same files on GitHub Pages.
+    mirror: (url) => {
+      const base = options.indexData.crd.base;
+      return url.startsWith(base) ? options.indexData.crd.mirror + url.slice(base.length) : undefined;
+    },
+    onStale: (url, error) => log(`serving a cached copy of ${url}: ${error.message}`),
+  });
+
   const mirror = new DocumentMirror();
   const resolver = new SchemaResolver({
     index: buildIndex(options.indexData, settings),
@@ -70,8 +85,15 @@ export function createProxy(options: ProxyOptions): Proxy {
   const registerOnce = (): void => {
     if (registered) return;
     registered = true;
+
     void server.sendNotification(REGISTER_CUSTOM_SCHEMA);
-    log('sent yaml/registerCustomSchemaRequest');
+
+    // Taking over content fetching is what makes offline work: the server would otherwise pull
+    // schemas over HTTP itself, with no persistent cache, and a lost network would strip
+    // completions from every manifest.
+    if (settings.cache) void server.sendNotification(REGISTER_CONTENT_REQUEST);
+
+    log(`registered as schema provider${settings.cache ? ' and content provider' : ''}`);
   };
 
   // ---- editor -> server ----------------------------------------------------
@@ -120,6 +142,7 @@ export function createProxy(options: ProxyOptions): Proxy {
   server.onRequest((method, params: RawParams, token) => {
     if (method === CUSTOM_SCHEMA_REQUEST) return handleSchemaRequest(params);
     if (method === CUSTOM_SCHEMA_CONTENT) return resolver.contentFor(String(firstParam(params)));
+    if (method === CONTENT_REQUEST) return cache.get(String(firstParam(params)));
     return forwardRequest(client, method, params, token);
   });
 

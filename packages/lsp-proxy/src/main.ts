@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { appendFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import type { SchemaIndexData } from '@kubeschema/core';
 import { StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node.js';
@@ -13,7 +15,14 @@ const require = createRequire(import.meta.url);
 interface Args {
   server?: string;
   log?: string;
+  cacheDir?: string;
   trace: boolean;
+}
+
+/** `$XDG_CACHE_HOME/kubeschema/schemas`, falling back to `~/.cache`. */
+function defaultCacheDir(): string {
+  const base = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
+  return join(base, 'kubeschema', 'schemas');
 }
 
 export function main(argv: string[] = process.argv.slice(2)): void {
@@ -37,12 +46,15 @@ export function main(argv: string[] = process.argv.slice(2)): void {
     process.exit(code ?? 0);
   });
 
+  const cacheDir = args.cacheDir ?? defaultCacheDir();
+
   const proxy = createProxy({
     indexData: indexData as unknown as SchemaIndexData,
     clientReader: new StreamMessageReader(process.stdin),
     clientWriter: new StreamMessageWriter(process.stdout),
     serverReader: new StreamMessageReader(child.stdout!),
     serverWriter: new StreamMessageWriter(child.stdin!),
+    cacheDir,
     log,
   });
 
@@ -56,7 +68,7 @@ export function main(argv: string[] = process.argv.slice(2)): void {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
-  log(`kubeschema-lsp started (server: ${serverPath})`);
+  log(`kubeschema-lsp started (server: ${serverPath}, cache: ${cacheDir})`);
 }
 
 function parseArgs(argv: string[]): Args {
@@ -69,6 +81,9 @@ function parseArgs(argv: string[]): Args {
         break;
       case '--log':
         args.log = argv[++i];
+        break;
+      case '--cache-dir':
+        args.cacheDir = argv[++i];
         break;
       case '--trace':
         args.trace = true;
