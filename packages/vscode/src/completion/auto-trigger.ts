@@ -10,8 +10,15 @@ import * as vscode from 'vscode';
  */
 const DEBOUNCE_MS = 250;
 
-/** A key position: only leading whitespace, then the word being typed. */
-const KEY_POSITION = /^\s*[A-Za-z][\w.-]*$/;
+/**
+ * A key position: leading whitespace, optionally a sequence dash, then the word being typed.
+ *
+ * The dash is not a detail. A new item in a list — `valuesFrom:` followed by `- kind: ConfigMap` —
+ * is written by typing `- ` and then the first key, and leaving it out meant the list never got
+ * suggestions at all. Typing there produced nothing and the item ended up written by hand as a
+ * bare string, which is not even valid for the schema.
+ */
+const KEY_POSITION = /^\s*(-\s+)?[A-Za-z][\w.-]*$/;
 
 /**
  * Opens the suggest widget while a YAML key is being typed.

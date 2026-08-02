@@ -100,6 +100,20 @@ describe('completion in a real editor', () => {
     assert.match(result.line.trim(), /^chartRef/, `expected a schema field, got "${result.line.trim()}"`);
   });
 
+  it('opens the suggest widget on the first key of a new list item', async () => {
+    // Typing `- ` and then a key is how a list gets another entry, and it produced nothing: the
+    // trigger insisted a key start right after the indent, so the dash disqualified the position.
+    // The item then gets written by hand as a bare string, which the schema rejects outright.
+    const editor = await openFixture('helmrelease.yaml');
+    const end = new vscode.Position(VALUES_FROM_LINE, editor.document.lineAt(VALUES_FROM_LINE).text.length);
+    await editor.edit((edit) => edit.insert(end, '\n  - '));
+
+    const probe = await typingOpensSuggestWidget(editor, new vscode.Position(VALUES_FROM_LINE + 1, 4), 'k');
+
+    await revert(editor);
+    assert.ok(probe.opened, `no suggest widget after a sequence dash: ${JSON.stringify(probe)}`);
+  });
+
   it('stops opening it when kubeschema.autoSuggest is off', async () => {
     // The escape hatch has to actually work: opening the widget on every keystroke is a real
     // change to how the editor behaves, and anyone who dislikes it needs a way out.
