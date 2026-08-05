@@ -1,0 +1,2 @@
+# kubeschema: chart=./charts/demo
+replicaCount: 2

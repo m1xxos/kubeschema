@@ -62,18 +62,26 @@ export class StatusBar implements vscode.Disposable {
 }
 
 function summarize(resolution: FileResolution): string {
-  const resolved = resolution.docs.filter((doc) => doc.ref);
+  const resolved = resolution.docs.filter((doc) => doc.ref || doc.chart);
   if (resolved.length === 0) return 'no schema';
-  if (resolved.length === 1) return resolved[0]!.ref!.displayName;
+  // The chart is worth the width: it is the difference between "a HelmRelease" and "which chart's
+  // values these are", and getting the wrong chart is the mistake this feature can actually make.
+  if (resolved.length === 1) return describe(resolved[0]!);
 
-  const unique = new Set(resolved.map((doc) => doc.ref!.displayName));
+  const unique = new Set(resolved.map(describe));
   return unique.size === 1 ? `${[...unique][0]!} ×${resolved.length}` : `${unique.size} kinds`;
+}
+
+function describe(doc: FileResolution['docs'][number]): string {
+  if (!doc.ref) return doc.chart?.label ?? 'no schema';
+  return doc.chart ? `${doc.ref.displayName} · ${doc.chart.label}` : doc.ref.displayName;
 }
 
 function tooltipFor(resolution: FileResolution): vscode.MarkdownString {
   const lines = resolution.docs.map((doc) => {
     const label = doc.ref ? `**${doc.ref.displayName}** — \`${doc.ref.source}\`` : `_${doc.reason ?? 'unresolved'}_`;
-    return `- doc ${doc.doc.index}: ${label}`;
+    const chart = doc.chart ? ` · Helm values: **${doc.chart.label}**` : '';
+    return `- doc ${doc.doc.index}: ${label}${chart}`;
   });
 
   const markdown = new vscode.MarkdownString(['**Kubeschema**', '', ...lines].join('\n'));

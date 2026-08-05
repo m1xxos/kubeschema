@@ -10,6 +10,7 @@ export interface ProxySettings {
   schemas: Record<string, string>;
   /** Serve schema bodies from our own on-disk cache instead of letting the server fetch them. */
   cache: boolean;
+  helm: { enable: boolean; useHelmCache: boolean };
   trace: boolean;
 }
 
@@ -22,6 +23,7 @@ export const DEFAULT_SETTINGS: ProxySettings = {
   crdCatalogUrl: '',
   schemas: {},
   cache: true,
+  helm: { enable: true, useHelmCache: true },
   trace: false,
 };
 
@@ -40,6 +42,7 @@ export function readSettings(source: unknown, base: ProxySettings = DEFAULT_SETT
   if (!config) return base;
 
   const sources = asObject(config.sources);
+  const helm = asObject(config.helm);
 
   return {
     enable: bool(config.enable, base.enable),
@@ -54,6 +57,10 @@ export function readSettings(source: unknown, base: ProxySettings = DEFAULT_SETT
     crdCatalogUrl: string(config.crdCatalogUrl, base.crdCatalogUrl),
     schemas: stringRecord(config.schemas, base.schemas),
     cache: bool(config.cache, base.cache),
+    helm: {
+      enable: bool(helm?.enable, base.helm.enable),
+      useHelmCache: bool(helm?.useHelmCache, base.helm.useHelmCache),
+    },
     trace: bool(config.trace, base.trace),
   };
 }

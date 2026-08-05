@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "namespaceOverride": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "debug": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "metricsSamplingInterval": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "verbose": {
+          "type": [
+            "null",
+            "string"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "kubeProxyReplacement": {
+      "type": [
+        "string",
+        "boolean"
+      ]
+    },
+    "ipam": {
+      "properties": {
+        "ciliumNodeUpdateRate": {
+          "type": "string"
+        },
+        "installUplinkRoutesForDelegatedIPAM": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "multiPoolPreAllocation": {
+          "type": "string"
+        },
+        "operator": {
+          "properties": {
+            "autoCreateCiliumPodIPPools": {
+              "type": "object"
+            },
+            "clusterPoolIPv4MaskSize": {
+              "type": "integer"
+            },
+            "clusterPoolIPv4PodCIDRList": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": [
+                "array",
+                "string"
+              ]
+            },
+            "clusterPoolIPv6MaskSize": {
+              "type": "integer"
+            },
+            "clusterPoolIPv6PodCIDRList": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": [
+                "array",
+                "string"
+              ]
+            },
+            "externalAPILimitBurstSize": {
+              "type": [
+                "null",
+                "integer"
+              ]
+            },
+            "externalAPILimitQPS": {
+              "type": [
+                "null",
+                "number"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  }
+}

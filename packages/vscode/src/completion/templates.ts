@@ -21,6 +21,14 @@ export class TemplateCompletionProvider implements vscode.CompletionItemProvider
   constructor(
     private provider: TemplateProvider,
     private enabled = true,
+    /**
+     * Documents that are values files rather than manifests.
+     *
+     * A chart's values file has no `kind:` either, which is the only signal this provider has —
+     * so without this it answers a request for chart values with four thousand resource
+     * skeletons, burying the completions the user came for.
+     */
+    private readonly isValuesFile: (document: vscode.TextDocument) => boolean = () => false,
   ) {}
 
   /** Called when settings change the index or style. */
@@ -39,7 +47,7 @@ export class TemplateCompletionProvider implements vscode.CompletionItemProvider
     document: vscode.TextDocument,
     position: vscode.Position,
   ): vscode.CompletionItem[] | undefined {
-    if (!this.enabled) return undefined;
+    if (!this.enabled || this.isValuesFile(document)) return undefined;
 
     const doc = docAtLine(scanDocumentsFast(document.getText()), position.line);
     if (!doc || doc.kind !== undefined) return undefined;

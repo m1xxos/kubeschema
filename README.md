@@ -71,6 +71,59 @@ not fire for these positions even with `editor.quickSuggestions` fully enabled: 
 exist and Ctrl+Space shows them, but typing does not. Turn it off with
 `"kubeschema.autoSuggest": false`.
 
+## Helm chart values
+
+Inside a HelmRelease, `spec.values` is `x-kubernetes-preserve-unknown-fields` — the CRD says
+"anything goes", so the editor has nothing to offer at exactly the point where the hard decisions
+get made. kubeschema works out which chart those values belong to, fetches it, and splices its
+schema in beside the resource's own.
+
+Where values are recognised:
+
+| Shape | Where the chart comes from |
+|---|---|
+| Flux `HelmRelease` → `spec.values` | `spec.chart.spec.sourceRef` or `spec.chartRef`, resolved against the HelmRepository / OCIRepository / GitRepository in your workspace |
+| ArgoCD `Application` → `spec.source.helm.valuesObject` (and `spec.sources[i]`) | `repoURL` and `chart`, stated inline |
+| A bare values file | whatever references it — a kustomize `configMapGenerator` plus a `valuesFrom` entry — or a comment, below |
+
+Nothing inside `traefik-values.yaml` says "traefik", so that last case is resolved by crawling the
+workspace and following the same two hops kustomize does. When there is no such trail, say so
+outright in the file:
+
+```yaml
+# kubeschema: chart=cilium version=1.18.6 repo=https://helm.cilium.io/
+# kubeschema: chart=oci://ghcr.io/grafana/helm-charts/grafana-operator version=5.22.2
+# kubeschema: chart=./charts/demo
+```
+
+or in settings, by glob:
+
+```jsonc
+"kubeschema.helm.values": {
+  "clusters/**/cilium-values.yaml": "https://helm.cilium.io/#cilium:1.18.6"
+}
+```
+
+**Types come from `values.schema.json`, descriptions come from `values.yaml`, and both are needed.**
+Of nine widely used charts that ship a schema, only about four put any `description` in it —
+cilium's 170 KB schema has none at all — while the same charts carry hundreds of helm-docs `# --`
+comments. Charts that ship no schema (argo-cd, ingress-nginx, longhorn) are the reverse. Merging
+the two takes documentation coverage from roughly a quarter of charts to over four fifths; charts
+with neither convention fall back to any plain comment block sitting above a key.
+
+Charts are looked for in the `helm` CLI's own download cache first (instant, and works with no
+network), then fetched from the repository index, an OCI registry, or a git checkout, and cached on
+disk. `spec.ref.semver` ranges are resolved against the registry's tag list, the same way Flux
+would.
+
+**No new diagnostics.** `required` and `additionalProperties: false` are stripped from the chart's
+schema before it is applied: values legitimately arrive split across a release and a ConfigMap, so
+a fragment missing half of them is normal rather than broken. Completion and hover only.
+
+`Kubeschema: Show Helm Chart Values for Current File` reports which chart was bound and what it
+knows; `Kubeschema: Refetch the Helm Chart for Current File` drops it from the cache. Turn the whole
+thing off with `"kubeschema.helm.enable": false`.
+
 ## Schema sources
 
 - **CRDs** — [datreeio/CRDs-catalog](https://github.com/datreeio/CRDs-catalog): 3896 schemas across
@@ -121,7 +174,8 @@ by source: extra 45, core 97, crd 122
 - [x] **M2** — LSP proxy
 - [x] **M3** — Zed extension (compiles to wasm; not yet exercised inside Zed)
 - [x] **M4** — resource templates
-- [ ] **M5** — on-disk cache, offline, `kind:`/`apiVersion:` completion
+- [x] **M5** — on-disk cache, offline, `kind:`/`apiVersion:` completion
+- [x] **M8** — Helm chart values completion and documentation
 - [ ] **M6/M7** — performance pass, publishing
 
 ## License

@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["replicaCount"],
+  "additionalProperties": false,
+  "properties": {
+    "replicaCount": { "type": "integer" },
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string" },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "ipam": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["cluster-pool", "kubernetes", "multi-pool"] }
+      }
+    },
+    "serviceAccountName": { "type": "string" }
+  }
+}

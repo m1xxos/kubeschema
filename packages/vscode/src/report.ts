@@ -1,4 +1,10 @@
-import { gvkKey, refUrl, scanDocumentsAccurate, type SchemaResolver } from '@kubeschema/core';
+import {
+  gvkKey,
+  refUrl,
+  scanDocumentsAccurate,
+  type ChartValuesProvider,
+  type SchemaResolver,
+} from '@kubeschema/core';
 import * as vscode from 'vscode';
 
 export const REPORT_SCHEME = 'kubeschema-report';
@@ -117,8 +123,8 @@ export async function renderCompletionDiagnosis(
     `- \`editor.quickSuggestionsDelay\`: \`${config.get('quickSuggestionsDelay')}\``,
     '',
     'If `strings` is off, typing an indented word will not open the widget on its own —',
-    'YAML tokenizes it as a string until the `:` arrives. Kubeschema also registers letters as',
-    'completion trigger characters, which opens the widget regardless of that setting.',
+    'YAML tokenizes it as a string until the `:` arrives. Kubeschema opens it anyway from its own',
+    'debounced trigger, which is what `kubeschema.autoSuggest` turns off.',
     '',
     '## Schema',
     '',
@@ -155,6 +161,100 @@ export async function renderCompletionDiagnosis(
 
 function labelOf(item: vscode.CompletionItem): string {
   return typeof item.label === 'string' ? item.label : item.label.label;
+}
+
+/**
+ * Answers "which chart's values am I actually editing, and what does it know".
+ *
+ * Binding a file to a chart runs through several files — a `sourceRef`, the repository that
+ * declares the URL, sometimes a kustomize generator — and when it comes out wrong the useful
+ * question is which of those hops failed.
+ */
+export async function renderChartValuesReport(
+  document: vscode.TextDocument,
+  charts: ChartValuesProvider,
+  workspace: { index: { size: number }; ready: boolean },
+): Promise<string> {
+  const bindings = charts.bindings(document.uri.toString(), document.getText());
+
+  const lines = [
+    `# Kubeschema — Helm values for ${vscode.workspace.asRelativePath(document.uri)}`,
+    '',
+    `Chart sources indexed: **${workspace.index.size}**${workspace.ready ? '' : ' (workspace crawl still running)'}`,
+    '',
+  ];
+
+  if (bindings.length === 0) {
+    lines.push(
+      'No chart is bound to this file.',
+      '',
+      'A HelmRelease binds through its `sourceRef`, which needs the HelmRepository or OCIRepository',
+      'it names to be somewhere in the workspace. A bare values file binds through whatever',
+      'references it — a kustomize `configMapGenerator` plus a `valuesFrom` entry. Failing both, say',
+      'so outright with a comment:',
+      '',
+      '```yaml',
+      '# kubeschema: chart=cilium version=1.18.6 repo=https://helm.cilium.io/',
+      '```',
+    );
+    return lines.join('\n');
+  }
+
+  for (const binding of bindings) {
+    const schema = JSON.parse(await charts.content(binding.contentUri)) as Record<string, unknown>;
+    const values = valuesNode(schema, binding.valuesPath);
+    const properties = Object.entries((values?.properties ?? {}) as Record<string, { description?: string }>);
+    const documented = properties.filter(([, value]) => value.description).length;
+
+    lines.push(
+      `## ${binding.label}`,
+      '',
+      `- location: \`${JSON.stringify(binding.location)}\``,
+      `- values path: \`${binding.valuesPath.join('.') || '(whole document)'}\``,
+      `- top-level keys: **${properties.length}**, of which **${documented}** carry documentation`,
+      '',
+    );
+
+    if (properties.length === 0) {
+      lines.push(
+        'The chart was not reachable, or it ships neither a `values.schema.json` nor a `values.yaml`.',
+        'See the Kubeschema output channel for what was tried.',
+        '',
+      );
+    } else {
+      lines.push(
+        ...properties.slice(0, 30).map(([key, value]) => `- \`${key}\`${value.description ? ` — ${firstSentence(value.description)}` : ''}`),
+      );
+      if (properties.length > 30) lines.push(`- … and ${properties.length - 30} more`);
+      lines.push('');
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/** Walk back down the wrapper {@link wrapAtPath} built, to the values schema itself. */
+function valuesNode(
+  schema: Record<string, unknown>,
+  path: (string | number)[],
+): { properties?: unknown } | undefined {
+  let node: Record<string, unknown> | undefined = schema;
+
+  for (const segment of path) {
+    if (!node) return undefined;
+    node =
+      typeof segment === 'number'
+        ? ((node.items as Record<string, unknown>[] | undefined)?.[segment] as Record<string, unknown>)
+        : ((node.properties as Record<string, Record<string, unknown>> | undefined)?.[segment]);
+  }
+
+  return node;
+}
+
+function firstSentence(text: string): string {
+  const trimmed = text.trim();
+  const stop = trimmed.search(/[.!?](\s|$)/);
+  return stop === -1 ? trimmed.slice(0, 120) : trimmed.slice(0, stop + 1);
 }
 
 export function renderCoverageReport(

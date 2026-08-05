@@ -29,6 +29,10 @@ export class Lru<K, V> {
     return this.entries.has(key);
   }
 
+  delete(key: K): boolean {
+    return this.entries.delete(key);
+  }
+
   clear(): void {
     this.entries.clear();
   }

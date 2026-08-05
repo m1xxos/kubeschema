@@ -1,4 +1,12 @@
-import { SchemaIndex, SchemaResolver, SCHEME, TemplateProvider, type SchemaIndexData } from '@kubeschema/core';
+import {
+  ChartLoader,
+  ChartValuesProvider,
+  SchemaIndex,
+  SchemaResolver,
+  SCHEME,
+  TemplateProvider,
+  type SchemaIndexData,
+} from '@kubeschema/core';
 import * as vscode from 'vscode';
 
 import { bundledIndexData, bundledTemplates } from './bundled-index.js';
@@ -7,8 +15,10 @@ import { GvkCompletionProvider } from './completion/gvk.js';
 import { TemplateCompletionProvider } from './completion/templates.js';
 import { createIgnoreMatcher, readConfig, type KubeschemaConfig } from './config.js';
 import { getTextSync } from './documents.js';
+import { ChartWorkspace, valuesOverrides, workspaceRemotes } from './helm/workspace.js';
 import { countGvks, loadIndex, refreshIndex, resetIndex } from './index-refresh.js';
 import {
+  renderChartValuesReport,
   renderCompletionDiagnosis,
   renderCoverageReport,
   renderFileReport,
@@ -39,19 +49,42 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // A previously downloaded index wins over the bundled one, which ages from the day it ships.
   let indexSource = await loadIndex(context, bundledIndexData);
 
+  // Helm values completion needs three things wired together: an index of where charts live
+  // (built by crawling the workspace), a loader that can fetch them, and the provider that turns
+  // the two into a schema. Everything expensive happens off the schema-request path.
+  const chartWorkspace = new ChartWorkspace(() => statusBar.refresh());
+  const chartLoader = new ChartLoader({
+    cacheDir: vscode.Uri.joinPath(context.globalStorageUri, 'charts').fsPath,
+    useHelmCache: config.helm.useHelmCache,
+    workspaces: await workspaceRemotes(),
+    onLog: (message) => output.debug(`helm: ${message}`),
+  });
+  const charts = new ChartValuesProvider({
+    index: chartWorkspace.index,
+    loader: chartLoader,
+    overrides: valuesOverrides(config.helm),
+    onLog: (message) => output.debug(`helm: ${message}`),
+  });
+
   const resolver = new SchemaResolver({
     index: buildIndex(config, indexSource.data),
     ignore: (uri) => !config.enable || disabledFiles.has(uri) || ignoreMatcher(uri),
     skipGoTemplates: config.skipGoTemplates,
+    charts: config.helm.enable ? charts : undefined,
   });
 
-  const templates = new TemplateCompletionProvider(buildTemplateProvider(config, indexSource.data), config.templatesEnabled);
+  const templates = new TemplateCompletionProvider(
+    buildTemplateProvider(config, indexSource.data),
+    config.templatesEnabled,
+    (document) =>
+      config.helm.enable && charts.bindings(document.uri.toString(), document.getText()).length > 0,
+  );
   const gvk = new GvkCompletionProvider(buildIndex(config, indexSource.data));
 
   const autoTrigger = new SuggestAutoTrigger(config.autoSuggest);
   const statusBar = new StatusBar(resolver);
   const reports = new ReportProvider();
-  context.subscriptions.push(statusBar, reports, autoTrigger);
+  context.subscriptions.push(statusBar, reports, autoTrigger, chartWorkspace);
   statusBar.setEnabled(config.statusBarEnabled);
 
   // The language server calls this on every validation, completion and hover, so it must stay
@@ -63,13 +96,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const resolution = resolver.resolveFile(resourceUri, text);
     if (!resolution) return undefined;
 
+    // Start the chart download here rather than when the schema body is asked for. This callback
+    // always runs first, so the content request that follows joins a fetch already in progress.
+    for (const doc of resolution.docs) {
+      if (doc.chart) charts.prefetch(doc.chart);
+    }
+
     if (config.trace === 'verbose') {
       output.debug(`${resourceUri} -> ${resolution.contentUri}`);
     }
     return resolution.contentUri;
   };
 
-  const requestSchemaContent = (schemaUri: string): string => resolver.contentFor(schemaUri);
+  // `requestSchemaContent` is awaited by the language client, which is what makes fetching a chart
+  // here legal — `requestSchema` above must stay synchronous.
+  const requestSchemaContent = (schemaUri: string): string | Promise<string> =>
+    resolver.contentFor(schemaUri);
 
   // A `label` argument would make a matching document short-circuit every other contributor,
   // so it is deliberately omitted.
@@ -81,7 +123,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const rebuild = (): void => {
     config = readConfig();
     ignoreMatcher = createIgnoreMatcher(config.ignore);
-    resolver.reconfigure({ index: buildIndex(config, indexSource.data), skipGoTemplates: config.skipGoTemplates });
+    charts.reconfigure({ overrides: valuesOverrides(config.helm) });
+    resolver.reconfigure({
+      index: buildIndex(config, indexSource.data),
+      skipGoTemplates: config.skipGoTemplates,
+      charts: config.helm.enable ? charts : undefined,
+    });
     templates.update(buildTemplateProvider(config, indexSource.data), config.templatesEnabled);
     gvk.update(buildIndex(config, indexSource.data));
     autoTrigger.setEnabled(config.autoSuggest);
@@ -163,6 +210,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       });
     }),
 
+    vscode.commands.registerCommand('kubeschema.refreshChart', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+
+      const bound = charts.bindings(editor.document.uri.toString(), editor.document.getText());
+      if (bound.length === 0) {
+        void vscode.window.showInformationMessage('Kubeschema: no Helm chart is bound to this file.');
+        return;
+      }
+
+      for (const binding of bound) charts.forget(binding.location);
+      void vscode.window.showInformationMessage(
+        `Kubeschema will refetch ${bound.map((binding) => binding.label).join(', ')} on the next edit.`,
+      );
+    }),
+
+    vscode.commands.registerCommand('kubeschema.showChartValues', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+
+      await reports.show(
+        'chart-values.md',
+        await renderChartValuesReport(editor.document, charts, chartWorkspace),
+      );
+    }),
+
     vscode.commands.registerCommand('kubeschema.resetIndex', async () => {
       await resetIndex(context);
       indexSource = { data: bundledIndexData, origin: 'bundled', generatedAt: bundledIndexData.generatedAt };
@@ -192,6 +265,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     `Kubeschema ready: ${resolver.index.size} GVKs, kubernetes ${resolver.index.kubernetesVersion}, ` +
       `${indexSource.origin} index generated ${indexSource.generatedAt}`,
   );
+
+  // Deliberately not awaited: a `sourceRef` cannot be resolved until this finishes, but blocking
+  // activation on a whole-workspace crawl would delay every other feature for a chart nobody may
+  // open. Documents resolved before it lands simply get no chart, and re-resolve once it does.
+  if (config.helm.enable) {
+    void chartWorkspace
+      .crawl()
+      .then((sources) => output.info(`Kubeschema indexed ${sources} Helm chart sources`))
+      .catch((error: Error) => output.warn(`Kubeschema could not index chart sources: ${error.message}`));
+  }
 }
 
 export function deactivate(): void {

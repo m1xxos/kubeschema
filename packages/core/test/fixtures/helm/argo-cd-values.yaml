@@ -1,0 +1,19 @@
+# -- Provide a name in place of `argocd`
+nameOverride: argocd
+# -- Override the namespace
+# @default -- `.Release.Namespace`
+namespaceOverride: ""
+## Custom resource configuration
+crds:
+  # -- Install and upgrade CRDs
+  install: true
+  # -- Keep CRDs on chart uninstall
+  keep: true
+  # -- Annotations to be added to all CRDs
+  annotations:
+    argocd.argoproj.io/sync-options: ServerSideApply=true
+## Globally shared configuration
+global:
+  # -- Default domain used by all components
+  ## Used for ingresses, certificates, SSO, notifications, etc.
+  domain: argocd.example.com

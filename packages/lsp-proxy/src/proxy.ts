@@ -1,4 +1,12 @@
-import { SchemaCache, SchemaResolver, SCHEME, type SchemaIndexData } from '@kubeschema/core';
+import {
+  ChartIndex,
+  ChartLoader,
+  ChartValuesProvider,
+  SchemaCache,
+  SchemaResolver,
+  SCHEME,
+  type SchemaIndexData,
+} from '@kubeschema/core';
 import {
   createMessageConnection,
   type MessageConnection,
@@ -6,6 +14,7 @@ import {
   type MessageWriter,
 } from 'vscode-jsonrpc/node.js';
 
+import { crawlWorkspace, workspaceRoots } from './helm-workspace.js';
 import { createIgnoreMatcher } from './ignore.js';
 import { DocumentMirror } from './mirror.js';
 import { firstParam, forwardNotification, forwardRequest, type RawParams } from './rpc.js';
@@ -28,6 +37,8 @@ export interface ProxyOptions {
   settings?: ProxySettings;
   /** Where fetched schemas are kept so they survive a restart and a lost network. */
   cacheDir: string;
+  /** Where downloaded Helm charts are kept. Defaults to a `charts` directory beside the schemas. */
+  chartCacheDir?: string;
   log?: (message: string) => void;
 }
 
@@ -65,17 +76,35 @@ export function createProxy(options: ProxyOptions): Proxy {
   });
 
   const mirror = new DocumentMirror();
+
+  const chartIndex = new ChartIndex();
+  const chartLoader = new ChartLoader({
+    cacheDir: options.chartCacheDir ?? `${options.cacheDir}/charts`,
+    useHelmCache: settings.helm.useHelmCache,
+    onLog: (message) => log(`helm: ${message}`),
+  });
+  const charts = new ChartValuesProvider({
+    index: chartIndex,
+    loader: chartLoader,
+    onLog: (message) => log(`helm: ${message}`),
+  });
+
   const resolver = new SchemaResolver({
     index: buildIndex(options.indexData, settings),
     ignore: (uri) => !settings.enable || ignoreMatcher(uri),
     skipGoTemplates: settings.skipGoTemplates,
+    charts: settings.helm.enable ? charts : undefined,
   });
 
   const applySettings = (source: unknown): void => {
     const next = readSettings(source, settings);
     settings = next;
     ignoreMatcher = createIgnoreMatcher(next.ignore);
-    resolver.reconfigure({ index: buildIndex(options.indexData, next), skipGoTemplates: next.skipGoTemplates });
+    resolver.reconfigure({
+      index: buildIndex(options.indexData, next),
+      skipGoTemplates: next.skipGoTemplates,
+      charts: next.helm.enable ? charts : undefined,
+    });
   };
 
   const client = createMessageConnection(options.clientReader, options.clientWriter);
@@ -102,6 +131,10 @@ export function createProxy(options: ProxyOptions): Proxy {
     if (method === 'initialize') {
       const initParams = (Array.isArray(params) ? params[0] : params) as { initializationOptions?: unknown };
       if (initParams?.initializationOptions) applySettings(initParams.initializationOptions);
+
+      // Not awaited: the editor is blocked on this reply, and a chart that has not been indexed
+      // yet simply resolves to no values until the crawl catches up.
+      if (settings.helm.enable) void indexCharts(initParams);
     }
     return forwardRequest(server, method, params, token);
   });
@@ -112,9 +145,11 @@ export function createProxy(options: ProxyOptions): Proxy {
     switch (method) {
       case 'textDocument/didOpen':
         mirror.didOpen(firstParam(params) as never);
+        indexOpenDocument(params);
         break;
       case 'textDocument/didChange':
         mirror.didChange(firstParam(params) as never);
+        indexOpenDocument(params);
         break;
       case 'textDocument/didClose': {
         const closeParams = firstParam(params) as { textDocument: { uri: string } };
@@ -150,6 +185,27 @@ export function createProxy(options: ProxyOptions): Proxy {
     forwardNotification(client, method, params);
   });
 
+  /** An unsaved edit counts: adding a HelmRepository should work before the file is written. */
+  function indexOpenDocument(params: RawParams): void {
+    if (!settings.helm.enable) return;
+
+    const uri = (firstParam(params) as { textDocument?: { uri?: string } })?.textDocument?.uri;
+    const text = uri ? mirror.getText(uri) : undefined;
+    if (uri && text !== undefined) chartIndex.addFile(uri, text);
+  }
+
+  async function indexCharts(initParams: unknown): Promise<void> {
+    try {
+      const roots = await workspaceRoots(initParams);
+      chartLoader.setWorkspaces(roots);
+
+      const sources = await crawlWorkspace(chartIndex, roots.map((entry) => entry.root));
+      log(`indexed ${sources} Helm chart sources under ${roots.length} root(s)`);
+    } catch (error) {
+      log(`could not index Helm chart sources: ${(error as Error).message}`);
+    }
+  }
+
   function handleSchemaRequest(params: RawParams): string | null {
     const uri = String(firstParam(params));
     const text = mirror.getText(uri);
@@ -157,6 +213,9 @@ export function createProxy(options: ProxyOptions): Proxy {
 
     const resolution = resolver.resolveFile(uri, text);
     if (!resolution) return null;
+
+    // The content request that follows joins a download already in flight.
+    for (const doc of resolution.docs) if (doc.chart) charts.prefetch(doc.chart);
 
     if (settings.trace) log(`${uri} -> ${resolution.contentUri}`);
     return resolution.contentUri;

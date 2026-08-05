@@ -14,6 +14,14 @@ export interface KubeschemaConfig {
   autoSuggest: boolean;
   statusBarEnabled: boolean;
   trace: 'off' | 'messages' | 'verbose';
+  helm: HelmConfig;
+}
+
+export interface HelmConfig {
+  enable: boolean;
+  useHelmCache: boolean;
+  /** Glob -> chart reference, for values files nothing in the workspace points at. */
+  values: Record<string, string>;
 }
 
 export function readConfig(scope?: vscode.Uri): KubeschemaConfig {
@@ -36,6 +44,11 @@ export function readConfig(scope?: vscode.Uri): KubeschemaConfig {
     autoSuggest: config.get('autoSuggest', true),
     statusBarEnabled: config.get('statusBar.enable', true),
     trace: config.get('trace', 'off'),
+    helm: {
+      enable: config.get('helm.enable', true),
+      useHelmCache: config.get('helm.useHelmCache', true),
+      values: config.get('helm.values', {}),
+    },
   };
 }
 

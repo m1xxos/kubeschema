@@ -199,19 +199,19 @@ describe('SchemaResolver', () => {
     expect(r.contentFor(result.contentUri)).toBe(result.payload);
   });
 
-  it('answers an unknown content URI permissively rather than failing', () => {
-    expect(JSON.parse(resolver().contentFor('kubeschema://resolved/gone/0.json'))).toEqual({
+  it('answers an unknown content URI permissively rather than failing', async () => {
+    expect(JSON.parse(await resolver().contentFor('kubeschema://resolved/gone/0.json'))).toEqual({
       schemaSequence: [true],
     });
   });
 
-  it('evicts old payloads but never throws on a miss', () => {
+  it('evicts old payloads but never throws on a miss', async () => {
     const r = resolver({ cacheSize: 2 });
     const first = r.resolveFile('file:///a.yaml', DEPLOYMENT)!;
     r.resolveFile('file:///b.yaml', DEPLOYMENT);
     r.resolveFile('file:///c.yaml', DEPLOYMENT);
 
-    expect(JSON.parse(r.contentFor(first.contentUri)).schemaSequence).toEqual([true]);
+    expect(JSON.parse(await r.contentFor(first.contentUri)).schemaSequence).toEqual([true]);
   });
 
   it('reports why each document went unresolved', () => {

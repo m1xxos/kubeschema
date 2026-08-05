@@ -1,0 +1,16 @@
+# -- Number of replicas to run.
+replicaCount: 1
+
+image:
+  # -- Container image repository.
+  repository: nginx
+  # -- Image pull policy.
+  pullPolicy: IfNotPresent
+
+ipam:
+  # -- Configure IP Address Management mode.
+  mode: cluster-pool
+
+## A plain comment block, the way charts without helm-docs write them.
+## Kept because it is the only documentation such a chart has.
+serviceAccountName: default

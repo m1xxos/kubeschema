@@ -114,6 +114,24 @@
           "default": false,
           "markdownDescription": "Indent list items under their key. Off matches `kubernetes-yaml-formatter` and `kubectl` output:\n\n```yaml\nparentRefs:\n- name: gw\n```"
         },
+        "kubeschema.helm.enable": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Offer completion and documentation for Helm chart values — inside a HelmRelease's `spec.values`, an ArgoCD Application's `valuesObject`, and values files the workspace points at. Types come from the chart's `values.schema.json` and descriptions from the comments in its `values.yaml`; no diagnostics are added either way."
+        },
+        "kubeschema.helm.useHelmCache": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Look for charts in the `helm` CLI's own download cache before fetching them. Instant and works offline for any chart you have already pulled."
+        },
+        "kubeschema.helm.values": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "markdownDescription": "Chart bindings for values files nothing in the workspace references, keyed by glob.\n\n```json\n{\n  \"clusters/**/cilium-values.yaml\": \"https://helm.cilium.io/#cilium:1.18.6\",\n  \"apps/**/operator-values.yaml\": \"oci://ghcr.io/grafana/helm-charts/grafana-operator:5.22.2\"\n}\n```\n\nA `# kubeschema: chart=… version=… repo=…` comment in the file itself does the same for one file."
+        },
         "kubeschema.autoSuggest": {
           "type": "boolean",
           "default": true,
@@ -163,6 +181,16 @@
         "category": "Kubeschema"
       },
       {
+        "command": "kubeschema.showChartValues",
+        "title": "Show Helm Chart Values for Current File",
+        "category": "Kubeschema"
+      },
+      {
+        "command": "kubeschema.refreshChart",
+        "title": "Refetch the Helm Chart for Current File",
+        "category": "Kubeschema"
+      },
+      {
         "command": "kubeschema.refreshIndex",
         "title": "Refresh Schema Index",
         "category": "Kubeschema"
@@ -181,6 +209,14 @@
         },
         {
           "command": "kubeschema.toggleForFile",
+          "when": "editorLangId == yaml"
+        },
+        {
+          "command": "kubeschema.showChartValues",
+          "when": "editorLangId == yaml"
+        },
+        {
+          "command": "kubeschema.refreshChart",
           "when": "editorLangId == yaml"
         }
       ]

@@ -1,3 +1,4 @@
+import type { ChartBinding, ChartValuesProvider } from './helm/values-provider.js';
 import { Lru } from './lru.js';
 import { scanDocumentsAccurate, scanDocumentsFast } from './parse.js';
 import { refUrl, type SchemaIndex } from './schema-index.js';
@@ -10,6 +11,8 @@ export interface DocResolution {
   doc: DocInfo;
   ref?: ResolvedRef;
   reason?: UnresolvedReason;
+  /** The Helm chart whose values this document holds, when it holds any. */
+  chart?: ChartBinding;
 }
 
 export interface FileResolution {
@@ -32,6 +35,8 @@ export interface ResolverOptions {
   skipGoTemplates?: boolean;
   /** Cap on the `contentUri` -> payload cache. Defaults to 256. */
   cacheSize?: number;
+  /** Supplies schemas for Helm chart values. Absent means the feature is off. */
+  charts?: ChartValuesProvider;
 }
 
 /**
@@ -81,16 +86,22 @@ export class SchemaResolver {
     const { docs } = scanDocumentsFast(text);
     const isTemplate = this.templateDetector(text, skipGoTemplates);
 
+    const charts = this.chartBindings(uri, text);
+
     const resolutions: DocResolution[] = docs.map((doc) => {
+      const chart = charts.get(doc.index);
+
       if (doc.isEmpty) return { doc, reason: 'empty' as const };
       if (isTemplate(doc)) return { doc, reason: 'go-template' as const };
-      if (!doc.gvk) return { doc, reason: 'no-gvk' as const };
+      if (!doc.gvk) return chart ? { doc, chart } : { doc, reason: 'no-gvk' as const };
 
       const ref = this.options.index.lookup(doc.gvk);
-      return ref ? { doc, ref } : { doc, reason: 'unknown-gvk' as const };
+      return ref ? { doc, ref, chart } : { doc, chart, reason: 'unknown-gvk' as const };
     });
 
-    const anyResource = resolutions.some((r) => r.ref || r.reason === 'unknown-gvk');
+    // A bare values file is not a Kubernetes resource at all, so without a chart binding there is
+    // nothing here for us and the file falls through to the user's own `yaml.schemas`.
+    const anyResource = resolutions.some((r) => r.ref || r.chart || r.reason === 'unknown-gvk');
     if (!anyResource) return null;
 
     const signature = signatureOf(resolutions);
@@ -134,8 +145,32 @@ export class SchemaResolver {
     return (doc) => doc.hasBraces && templated!.has(doc.index);
   }
 
-  /** Answers `custom/schema/content`. Memory only — never throws, never blocks. */
-  contentFor(contentUri: string): string {
+  /**
+   * Which chart each sub-document configures, keyed by document index.
+   *
+   * Runs on the hot path, so it is gated on the provider existing at all and is itself cached by
+   * content inside the provider.
+   */
+  private chartBindings(uri: string, text: string): Map<number, ChartBinding> {
+    const bindings = new Map<number, ChartBinding>();
+    if (!this.options.charts) return bindings;
+
+    for (const binding of this.options.charts.bindings(uri, text)) {
+      // One schema applies per sub-document, so a document with two chart sites — a multi-source
+      // ArgoCD Application — can only be given the first.
+      if (!bindings.has(binding.docIndex)) bindings.set(binding.docIndex, binding);
+    }
+    return bindings;
+  }
+
+  /**
+   * Answers `custom/schema/content`.
+   *
+   * Payloads are memory-only and instant. Chart values are the one exception: they may need a
+   * download, which is legitimate here because this callback is awaited, unlike `resolveFile`.
+   */
+  contentFor(contentUri: string): string | Promise<string> {
+    if (this.options.charts?.handles(contentUri)) return this.options.charts.content(contentUri);
     return this.payloads.get(contentUri) ?? PERMISSIVE_PAYLOAD;
   }
 
@@ -172,22 +207,7 @@ const PERMISSIVE_PAYLOAD = JSON.stringify({ schemaSequence: [true] });
  * survives.
  */
 function buildPayload(resolutions: DocResolution[]): string {
-  const schemaSequence = resolutions.map((r) =>
-    r.ref
-      ? {
-          title: r.ref.displayName,
-          name: r.ref.displayName,
-          // `url` has to be set explicitly. When another extension also contributes a schema — the
-          // Kubernetes extension does, once it has a cluster — the language server combines them
-          // into one `allOf`, and the code lens above the document is built by walking that and
-          // collecting each branch's `url`. A branch without one contributes no lens, which is why
-          // the label vanished on a machine with both extensions while a `$schema` modeline (which
-          // never goes through this path) still worked.
-          url: r.ref.url,
-          $ref: refUrl(r.ref),
-        }
-      : true,
-  );
+  const schemaSequence = resolutions.map((r) => entryFor(r));
 
   // Both keys, on both levels, because two different consumers read two different things:
   // the status bar answers `yaml/get/jsonSchema`, which reports only `title`, while the code lens
@@ -198,8 +218,38 @@ function buildPayload(resolutions: DocResolution[]): string {
   return JSON.stringify({ title: label, name: label, schemaSequence });
 }
 
+/**
+ * One `schemaSequence` slot.
+ *
+ * `url` has to be set explicitly. When another extension also contributes a schema — the
+ * Kubernetes extension does, once it has a cluster — the language server combines them into one
+ * `allOf`, and the code lens above the document is built by walking that and collecting each
+ * branch's `url`. A branch without one contributes no lens, which is why the label vanished on a
+ * machine with both extensions while a `$schema` modeline (which never goes through this path)
+ * still worked.
+ *
+ * Chart values arrive as a second `allOf` branch rather than as sibling properties: `$ref`
+ * resolution merges the target in only where the entry has none of its own, so a sibling
+ * `properties` would be shadowed by the CRD's. They stay a `$ref` to a separate document because
+ * this payload is rebuilt on every request and a serialized chart schema is tens of kilobytes.
+ */
+function entryFor(resolution: DocResolution): unknown {
+  const { ref, chart } = resolution;
+
+  if (!ref) return chart ? { name: chart.label, title: chart.label, $ref: chart.contentUri } : true;
+
+  const label = chart ? `${ref.displayName} (${chart.label})` : ref.displayName;
+  const base = { title: label, name: label, url: ref.url };
+
+  return chart
+    ? { ...base, allOf: [{ $ref: refUrl(ref) }, { $ref: chart.contentUri }] }
+    : { ...base, $ref: refUrl(ref) };
+}
+
 function nameFor(resolutions: DocResolution[]): string {
-  const names = resolutions.filter((r) => r.ref).map((r) => r.ref!.displayName);
+  const names = resolutions.map((r) =>
+    r.ref ? (r.chart ? `${r.ref.displayName} (${r.chart.label})` : r.ref.displayName) : r.chart?.label,
+  ).filter((name): name is string => name !== undefined);
   if (names.length === 0) return 'Kubernetes';
 
   const unique = [...new Set(names)];
@@ -209,8 +259,12 @@ function nameFor(resolutions: DocResolution[]): string {
 
 function slugFor(resolutions: DocResolution[]): string {
   const kinds = [...new Set(resolutions.filter((r) => r.ref).map((r) => r.ref!.gvk.kind))];
-  if (kinds.length === 0) return 'kubernetes';
-  return kinds.length === 1 ? kinds[0]! : `${kinds.length}-kinds`;
+  if (kinds.length === 1) return kinds[0]!;
+  if (kinds.length > 1) return `${kinds.length}-kinds`;
+
+  // A values file has no kind, so the chart name is the only readable thing to call it.
+  const chart = resolutions.find((r) => r.chart)?.chart;
+  return chart ? chart.label.split(' ')[0]! : 'kubernetes';
 }
 
 /**
@@ -221,7 +275,13 @@ function slugFor(resolutions: DocResolution[]): string {
  * is added or edited, which is what forces a re-resolve.
  */
 function signatureOf(resolutions: DocResolution[]): string {
-  const parts = resolutions.map((r) => (r.ref ? refUrl(r.ref) : `!${r.reason ?? 'none'}`));
+  const parts = resolutions.map((r) => {
+    const schema = r.ref ? refUrl(r.ref) : `!${r.reason ?? 'none'}`;
+    // The chart belongs in the signature: changing `version: 1.18.6` to `1.19.5` leaves every GVK
+    // untouched, and without this the language server would keep serving the old chart's schema
+    // from the URI it already cached.
+    return r.chart ? `${schema}+${r.chart.contentUri}` : schema;
+  });
   return hash(parts.join('|'));
 }
 
