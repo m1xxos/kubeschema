@@ -18,6 +18,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:integration": "pnpm --filter kubeschema test:integration",
+    "test:integration:headless": "bash scripts/test-integration-headless.sh",
     "build:index": "pnpm --filter @kubeschema/core build && pnpm --filter @kubeschema/build-index start",
     "coverage": "pnpm --filter @kubeschema/core build && pnpm --filter @kubeschema/coverage start",
     "clean": "pnpm -r exec rm -rf dist && rm -rf node_modules/.cache",

@@ -9,6 +9,7 @@ import {
   findLine,
   openFixture,
   revert,
+  typeWordAndAccept,
   typingOpensSuggestWidget,
   waitForDiagnostics,
 } from './helpers';
@@ -101,6 +102,33 @@ describe('Helm chart values', () => {
 
     await revert(editor);
     assert.ok(probe.opened, `no suggest widget inside values: ${JSON.stringify(probe)}`);
+  });
+
+  it('writes a key with a null default as a key, colon and all', async () => {
+    // The language server picks insert text from the type and, finding none, returns the bare key.
+    // A key without its `:` is not a key, so a null default has to still produce one.
+    const editor = await openFixture('helmrelease-local-chart.yaml');
+    const position = await newLineInValues(editor);
+
+    const result = await typeWordAndAccept(editor, position, 'existingSsh');
+    await revert(editor);
+
+    assert.match(result.line.trim(), /^existingSshConfigSecret:/, `got "${result.line.trim()}"`);
+  });
+
+  it('does not write out a block too large to want in full', async () => {
+    // Accepting `ingress` and getting its five keys is helpful; accepting a forty-key block and
+    // getting all of it is not, and both come from the same mechanism — defaults on the children.
+    const editor = await openFixture('helmrelease-local-chart.yaml');
+    const position = await newLineInValues(editor);
+
+    const before = editor.document.lineCount;
+    const result = await typeWordAndAccept(editor, position, 'sftp');
+    const added = editor.document.lineCount - before;
+    await revert(editor);
+
+    assert.match(result.line.trim(), /^sftp:/, `got "${result.line.trim()}"`);
+    assert.ok(added <= 2, `accepting sftp added ${added} lines`);
   });
 
   it('completes a bare values file the workspace points at a chart', async () => {

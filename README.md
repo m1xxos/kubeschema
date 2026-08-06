@@ -108,8 +108,14 @@ or in settings, by glob:
 Of nine widely used charts that ship a schema, only about four put any `description` in it —
 cilium's 170 KB schema has none at all — while the same charts carry hundreds of helm-docs `# --`
 comments. Charts that ship no schema (argo-cd, ingress-nginx, longhorn) are the reverse. Merging
-the two takes documentation coverage from roughly a quarter of charts to over four fifths; charts
-with neither convention fall back to any plain comment block sitting above a key.
+the two takes documentation coverage from roughly a quarter of charts to over four fifths. Below
+helm-docs comments there are two more tiers: a plain comment block above a key, and a note trailing
+the value (`metricsIp: "" # defaults to ipBind`), which for a good number of keys is the only text
+a chart has.
+
+Accepting a key writes the chart's defaults with it, which is what makes `ingress` arrive with its
+five fields filled in. Past a point that stops being a favour — seaweedfs's `sftp` has forty-three
+— so `kubeschema.helm.maxExpandedKeys` (default 12) caps it, and `0` always inserts just the key.
 
 Charts are looked for in the `helm` CLI's own download cache first (instant, and works with no
 network), then fetched from the repository index, an OCI registry, or a git checkout, and cached on
@@ -120,9 +126,10 @@ would.
 schema before it is applied: values legitimately arrive split across a release and a ConfigMap, so
 a fragment missing half of them is normal rather than broken. Completion and hover only.
 
-`Kubeschema: Show Helm Chart Values for Current File` reports which chart was bound and what it
-knows; `Kubeschema: Refetch the Helm Chart for Current File` drops it from the cache. Turn the whole
-thing off with `"kubeschema.helm.enable": false`.
+Three commands: `Kubeschema: Open the Chart's values.yaml Side by Side` puts the published file next
+to what you are editing, `Kubeschema: Show Helm Chart Values for Current File` reports which chart
+was bound and what it knows, and `Kubeschema: Refetch the Helm Chart for Current File` drops it from
+the cache. Turn the whole thing off with `"kubeschema.helm.enable": false`.
 
 ## Schema sources
 
@@ -152,10 +159,13 @@ Requires Node ≥ 20. pnpm comes from corepack and is pinned in `package.json`.
 
 ```bash
 corepack pnpm install
-corepack pnpm test          # unit tests
+corepack pnpm test          # unit tests + the proxy's end-to-end suite
 corepack pnpm typecheck
 corepack pnpm build:index   # refresh data/index.json from upstream catalogs
 corepack pnpm coverage -- --dir ~/some/manifests   # how much of a repo resolves
+
+corepack pnpm test:integration            # real VSCode — opens a window and takes focus
+corepack pnpm test:integration:headless   # the same suite inside a container, via Xvfb
 ```
 
 `coverage` is the honest measure of whether this thing works. Against a real Flux homelab:

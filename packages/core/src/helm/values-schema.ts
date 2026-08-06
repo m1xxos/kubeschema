@@ -7,6 +7,32 @@ export interface ChartArtifacts {
   valuesSchemaJson?: string;
 }
 
+export interface ValuesSchemaOptions {
+  /**
+   * Largest object whose defaults are written out when its key is accepted from the suggestion
+   * list. Zero never writes them.
+   *
+   * yaml-language-server expands *every* non-required property that carries a `default`, so with
+   * defaults taken from a chart's values file, accepting `ingress` writes five tidy lines while
+   * accepting `sftp` writes forty-three — the same mechanism, useful at one size and unusable at
+   * the other. Since the only difference is how many keys the object has, that is what this caps.
+   */
+  maxExpandedKeys?: number;
+}
+
+const DEFAULT_MAX_EXPANDED_KEYS = 12;
+
+/**
+ * What a key accepts when the chart declares nothing and its default is `null`.
+ *
+ * Not decoration. yaml-language-server picks a property's insert text from its type, and for a
+ * schema with no type, no properties and no items it falls through to `return propertyText` — the
+ * bare key, without the `:`. Listing every type keeps validation as permissive as it was while
+ * giving the completion something to work from; `string` leads because that is the type the
+ * insert-text switch reads.
+ */
+const ANY_TYPE = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null'];
+
 /**
  * Build the schema that gets spliced in under `spec.values`.
  *
@@ -15,13 +41,65 @@ export interface ChartArtifacts {
  * the schema is the skeleton and the comments are the flesh, and a chart missing either one still
  * gets something useful.
  */
-export function buildValuesSchema(artifacts: ChartArtifacts): JsonSchema {
+export function buildValuesSchema(
+  artifacts: ChartArtifacts,
+  options: ValuesSchemaOptions = {},
+): JsonSchema {
   const base = baseSchema(artifacts);
   relax(base);
 
   if (artifacts.valuesYaml) annotate(base, readValuesDoc(artifacts.valuesYaml));
 
+  boundExpansion(base, options.maxExpandedKeys ?? DEFAULT_MAX_EXPANDED_KEYS);
+  fillMissingTypes(base);
+
   return base;
+}
+
+/**
+ * Keep `default` only where writing the whole object out is still helpful.
+ *
+ * Applied per object rather than globally: what matters is how much text accepting *this* key
+ * produces, and that is decided by the number of children carrying a default.
+ */
+function boundExpansion(schema: JsonSchema, max: number, depth = 0): void {
+  if (depth > 30 || !schema.properties) return;
+
+  const children = Object.values(schema.properties);
+  if (children.length > max) {
+    for (const child of children) delete child.default;
+  }
+
+  for (const child of children) boundExpansion(child, max, depth + 1);
+}
+
+/**
+ * Give every leaf a type, so the language server writes `key: ` rather than a bare `key`.
+ *
+ * The root is left alone: nothing completes it, and stamping a type on it would turn an empty
+ * schema into a claim about the document.
+ */
+function fillMissingTypes(schema: JsonSchema, depth = 0): void {
+  if (depth > 30) return;
+
+  if (
+    depth > 0 &&
+    schema.type === undefined &&
+    !schema.properties &&
+    !schema.items &&
+    !schema.enum &&
+    schema.const === undefined &&
+    !schema.anyOf &&
+    !schema.oneOf &&
+    !schema.allOf &&
+    schema.default === undefined
+  ) {
+    schema.type = ANY_TYPE;
+  }
+
+  for (const child of Object.values(schema.properties ?? {})) fillMissingTypes(child, depth + 1);
+  const items = Array.isArray(schema.items) ? schema.items : schema.items ? [schema.items] : [];
+  for (const item of items) fillMissingTypes(item, depth + 1);
 }
 
 function baseSchema(artifacts: ChartArtifacts): JsonSchema {

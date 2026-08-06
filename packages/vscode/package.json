@@ -124,6 +124,12 @@
           "default": true,
           "markdownDescription": "Look for charts in the `helm` CLI's own download cache before fetching them. Instant and works offline for any chart you have already pulled."
         },
+        "kubeschema.helm.maxExpandedKeys": {
+          "type": "number",
+          "default": 12,
+          "minimum": 0,
+          "markdownDescription": "Largest values block written out in full when you accept its key from the suggestion list. Accepting `ingress` (6 keys) and getting all of them is helpful; accepting `sftp` (43 keys) and getting all of them is not. Set to `0` to always insert just the key."
+        },
         "kubeschema.helm.values": {
           "type": "object",
           "default": {},
@@ -181,6 +187,11 @@
         "category": "Kubeschema"
       },
       {
+        "command": "kubeschema.openChartValuesFile",
+        "title": "Open the Chart's values.yaml Side by Side",
+        "category": "Kubeschema"
+      },
+      {
         "command": "kubeschema.showChartValues",
         "title": "Show Helm Chart Values for Current File",
         "category": "Kubeschema"
@@ -213,6 +224,10 @@
         },
         {
           "command": "kubeschema.showChartValues",
+          "when": "editorLangId == yaml"
+        },
+        {
+          "command": "kubeschema.openChartValuesFile",
           "when": "editorLangId == yaml"
         },
         {

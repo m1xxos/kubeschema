@@ -86,6 +86,7 @@ export function createProxy(options: ProxyOptions): Proxy {
   const charts = new ChartValuesProvider({
     index: chartIndex,
     loader: chartLoader,
+    schema: { maxExpandedKeys: settings.helm.maxExpandedKeys },
     onLog: (message) => log(`helm: ${message}`),
   });
 
@@ -100,6 +101,7 @@ export function createProxy(options: ProxyOptions): Proxy {
     const next = readSettings(source, settings);
     settings = next;
     ignoreMatcher = createIgnoreMatcher(next.ignore);
+    charts.reconfigure({ schema: { maxExpandedKeys: next.helm.maxExpandedKeys } });
     resolver.reconfigure({
       index: buildIndex(options.indexData, next),
       skipGoTemplates: next.skipGoTemplates,

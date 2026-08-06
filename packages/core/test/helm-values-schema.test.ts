@@ -86,6 +86,27 @@ describe('readValuesDoc', () => {
 
     expect(docs.get('replicas')?.description).toBe('How many replicas to run. Two is the minimum.');
   });
+
+  it('reads a note trailing the value, which for many keys is the only text there is', () => {
+    const docs = readValuesDoc('metricsIp: "" # Metrics listen IP. If empty, defaults to ipBind\n');
+
+    expect(docs.get('metricsIp')?.description).toBe('Metrics listen IP. If empty, defaults to ipBind');
+  });
+
+  it('attributes a note on a block key to that key, not to its first child', () => {
+    // `sftp: # note` puts the comment in the block's `commentBefore` — the same place a comment
+    // written above the block's first child lands. Getting it wrong documents the wrong key.
+    const docs = readValuesDoc('sftp: # SFTP server settings\n  enabled: false\n');
+
+    expect(docs.get('sftp')?.description).toBe('SFTP server settings');
+    expect(docs.get('sftp.enabled')?.description).toBeUndefined();
+  });
+
+  it('still prefers the comment above the key when both exist', () => {
+    const docs = readValuesDoc('# -- The deliberate one\nreplicas: 2 # an aside\n');
+
+    expect(docs.get('replicas')?.description).toBe('The deliberate one');
+  });
 });
 
 describe('buildValuesSchema', () => {
@@ -190,5 +211,44 @@ describe('buildValuesSchema', () => {
 
   it('returns an empty schema when there is nothing to work from', () => {
     expect(buildValuesSchema({})).toEqual({});
+  });
+
+  it('gives a key with a null default a type, or it completes without its colon', () => {
+    // yaml-language-server picks a property's insert text from its type and, finding none, falls
+    // through to returning the bare key — which is how `existingSshConfigSecret` got written
+    // without a `:` and stopped being a key at all.
+    const schema = buildValuesSchema({
+      valuesYaml: '# -- Name of an existing Secret\nexistingSshConfigSecret: null\n',
+    });
+    const node = at(schema, 'existingSshConfigSecret')!;
+
+    expect(node.description).toBe('Name of an existing Secret');
+    expect(Array.isArray(node.type) ? node.type[0] : node.type).toBe('string');
+    expect(node.type).toContain('object');
+  });
+
+  it('stops a large block from writing itself out when its key is accepted', () => {
+    // The language server writes every non-required property that carries a default. With defaults
+    // taken from a chart's values file, accepting `sftp` produced forty-three lines.
+    const big = ['big:', ...Array.from({ length: 20 }, (_, i) => `  key${i}: ""`)].join('\n');
+    const schema = buildValuesSchema({ valuesYaml: `${big}\n` }, { maxExpandedKeys: 12 });
+
+    const children = Object.values(at(schema, 'big')!.properties!);
+    expect(children).toHaveLength(20);
+    expect(children.every((child) => child.default === undefined)).toBe(true);
+  });
+
+  it('leaves a small block expanding, which is the behaviour worth keeping', () => {
+    const ingress = 'ingress:\n  enabled: false\n  className: ""\n  host: example.com\n';
+    const schema = buildValuesSchema({ valuesYaml: ingress }, { maxExpandedKeys: 12 });
+
+    const children = Object.values(at(schema, 'ingress')!.properties!);
+    expect(children.every((child) => child.default !== undefined)).toBe(true);
+  });
+
+  it('never expands when the cap is zero', () => {
+    const schema = buildValuesSchema({ valuesYaml: 'a:\n  b: 1\n' }, { maxExpandedKeys: 0 });
+
+    expect(at(schema, 'a.b')?.default).toBeUndefined();
   });
 });

@@ -26,14 +26,14 @@ export class ReportProvider implements vscode.TextDocumentContentProvider {
     return this.contents.get(uri.toString()) ?? 'No report.';
   }
 
-  async show(name: string, body: string): Promise<void> {
+  async show(name: string, body: string, language = 'markdown'): Promise<void> {
     const uri = vscode.Uri.parse(`${REPORT_SCHEME}:${name}`);
     this.contents.set(uri.toString(), body);
     this.emitter.fire(uri);
 
     const document = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(document, { preview: true, viewColumn: vscode.ViewColumn.Beside });
-    await vscode.languages.setTextDocumentLanguage(document, 'markdown');
+    await vscode.languages.setTextDocumentLanguage(document, language);
   }
 
   dispose(): void {

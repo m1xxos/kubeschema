@@ -1,6 +1,9 @@
 # -- Number of replicas to run.
 replicaCount: 1
 
+# -- Set to the name of an existing kubernetes Secret with the ssh private keys.
+existingSshConfigSecret: null
+
 image:
   # -- Container image repository.
   repository: nginx
@@ -14,3 +17,23 @@ ipam:
 ## A plain comment block, the way charts without helm-docs write them.
 ## Kept because it is the only documentation such a chart has.
 serviceAccountName: default
+
+metricsIp: "" # Metrics listen IP. If empty, defaults to ipBind
+
+sftp: # A block with more keys than anyone wants written out at once.
+  enabled: false
+  replicas: 1
+  port: 2022
+  loggingLevel: 3
+  metricsPort: 9327
+  metricsIp: ""
+  extraArgs: ""
+  imageOverride: ""
+  restartPolicy: ""
+  initContainers: ""
+  extraVolumes: ""
+  extraVolumeMounts: ""
+  tolerations: ""
+  nodeSelector: ""
+  priorityClassName: ""
+  serviceAccountName: ""

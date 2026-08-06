@@ -29,28 +29,61 @@ export function readValuesDoc(valuesYaml: string): Map<string, ValuesDoc> {
     return out;
   }
 
-  if (isMap(doc.contents)) walkMap(doc.contents, [], out);
+  if (isMap(doc.contents)) walkMap(doc.contents, [], out, new LineMap(valuesYaml));
   return out;
 }
 
-function walkMap(map: YAMLMap, path: string[], out: Map<string, ValuesDoc>): void {
+/** Offset → line, for telling a note on the key's own line apart from one above the next key. */
+class LineMap {
+  private readonly starts: number[] = [0];
+
+  constructor(private readonly text: string) {
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) this.starts.push(i + 1);
+  }
+
+  /** True when the rest of the line containing `offset` carries a `#`. */
+  hasTrailingHash(offset: number): boolean {
+    let low = 0;
+    let high = this.starts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (this.starts[mid]! <= offset) low = mid;
+      else high = mid - 1;
+    }
+
+    const end = this.starts[low + 1] ?? this.text.length;
+    return this.text.slice(offset, end).includes('#');
+  }
+}
+
+function walkMap(
+  map: YAMLMap,
+  path: string[],
+  out: Map<string, ValuesDoc>,
+  lines: LineMap,
+  /** Overrides `map.commentBefore` when the parent already claimed part of it. */
+  inheritedOverride?: string,
+): void {
   // A comment above the *first* entry of a nested block attaches to the block itself rather than
   // to that entry's key. Missing this loses the first documented key of every section — which in
   // a chart's values file is a large share of them.
-  const inherited = map.commentBefore ?? undefined;
+  const inherited = inheritedOverride ?? map.commentBefore ?? undefined;
 
   for (let i = 0; i < map.items.length; i++) {
     const pair = map.items[i]!;
     if (!isScalar(pair.key) || typeof pair.key.value !== 'string') continue;
 
     const keyPath = [...path, pair.key.value];
-    const raw = pair.key.commentBefore ?? (i === 0 ? inherited : undefined);
+    const { above, trailing, forChildren } = splitComments(pair, i === 0 ? inherited : undefined, lines);
 
-    const parsed = raw ? parseHelmDocs(raw) : undefined;
+    const parsed = above ? parseHelmDocs(above) : undefined;
     if (parsed?.ignored) continue;
 
     const entry: ValuesDoc = {};
+    // A comment above the key is the deliberate one. A note trailing the value is what an author
+    // writes when a whole line felt like too much, and it is often the only text a key has at all.
     if (parsed?.description) entry.description = parsed.description;
+    else if (trailing) entry.description = trailing;
     if (parsed?.type) entry.type = parsed.type;
 
     const literal = defaultOf(pair.value as Node | null);
@@ -61,8 +94,48 @@ function walkMap(map: YAMLMap, path: string[], out: Map<string, ValuesDoc>): voi
       out.set(keyPath.join('.'), entry);
     }
 
-    if (isMap(pair.value)) walkMap(pair.value, keyPath, out);
+    if (isMap(pair.value)) walkMap(pair.value, keyPath, out, lines, forChildren);
   }
+}
+
+/**
+ * Separate the comment block above a key from a note trailing it on the same line.
+ *
+ * `key: value # note` puts the note on the value, which is unambiguous. But `key: # note` followed
+ * by a nested block puts it in the block's `commentBefore` — the same place a comment written above
+ * the block's first child lands. Reading the source line settles which one it is; without that, a
+ * note about `sftp` would be attributed to `sftp`'s first field.
+ */
+function splitComments(
+  pair: { key: unknown; value: unknown },
+  inherited: string | undefined,
+  lines: LineMap,
+): { above?: string; trailing?: string; forChildren?: string } {
+  const key = pair.key as { commentBefore?: string; range?: [number, number, number] };
+  const value = pair.value as { comment?: string; commentBefore?: string } | null;
+
+  const trailing = clean(value?.comment);
+  const above = key.commentBefore ?? undefined;
+
+  const attached = value?.commentBefore;
+  if (attached && key.range && lines.hasTrailingHash(key.range[1])) {
+    // The block's comment opens on the key's own line, so that first line documents the key.
+    // Whatever follows was written above the block's first child and still belongs to it — passed
+    // down explicitly, because the child walk would otherwise read the whole thing again.
+    const [first, ...rest] = attached.split('\n');
+    return {
+      above: above ?? inherited,
+      trailing: trailing ?? clean(first),
+      forChildren: rest.join('\n'),
+    };
+  }
+
+  return { above: above ?? inherited, trailing };
+}
+
+function clean(comment: string | undefined): string | undefined {
+  const text = comment?.replace(/^#*\s?/, '').trim();
+  return text ? text : undefined;
 }
 
 interface HelmDocsComment {

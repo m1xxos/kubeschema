@@ -63,6 +63,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     index: chartWorkspace.index,
     loader: chartLoader,
     overrides: valuesOverrides(config.helm),
+    schema: { maxExpandedKeys: config.helm.maxExpandedKeys },
     onLog: (message) => output.debug(`helm: ${message}`),
   });
 
@@ -123,7 +124,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const rebuild = (): void => {
     config = readConfig();
     ignoreMatcher = createIgnoreMatcher(config.ignore);
-    charts.reconfigure({ overrides: valuesOverrides(config.helm) });
+    charts.reconfigure({
+      overrides: valuesOverrides(config.helm),
+      schema: { maxExpandedKeys: config.helm.maxExpandedKeys },
+    });
     resolver.reconfigure({
       index: buildIndex(config, indexSource.data),
       skipGoTemplates: config.skipGoTemplates,
@@ -226,6 +230,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       );
     }),
 
+    vscode.commands.registerCommand('kubeschema.openChartValuesFile', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+
+      const bound = charts.bindings(editor.document.uri.toString(), editor.document.getText());
+      const binding = bound[0];
+      if (!binding) {
+        void vscode.window.showInformationMessage('Kubeschema: no Helm chart is bound to this file.');
+        return;
+      }
+
+      // The published file, opened beside the edit. Completion says what a key is; the chart's own
+      // values file is still the only place to see what it sits next to and what shape it expects.
+      const artifacts = await withProgress(`Kubeschema: fetching ${binding.label}…`, async () =>
+        charts.artifacts(binding.location),
+      );
+
+      if (!artifacts?.valuesYaml) {
+        void vscode.window.showWarningMessage(
+          `Kubeschema could not read values.yaml for ${binding.label}. See the Kubeschema output channel.`,
+        );
+        return;
+      }
+
+      await reports.show(
+        `${binding.label.replace(/\s+/g, '-')}-values.yaml`,
+        `# ${binding.label} — values.yaml as published\n${artifacts.valuesYaml}`,
+        'yaml',
+      );
+    }),
+
     vscode.commands.registerCommand('kubeschema.showChartValues', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;
@@ -298,6 +333,6 @@ function buildTemplateProvider(config: KubeschemaConfig, data?: SchemaIndexData)
   });
 }
 
-async function withProgress(title: string, task: () => Promise<void>): Promise<void> {
-  await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, task);
+async function withProgress<T>(title: string, task: () => Promise<T>): Promise<T> {
+  return vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, task);
 }

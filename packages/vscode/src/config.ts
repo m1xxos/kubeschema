@@ -20,6 +20,8 @@ export interface KubeschemaConfig {
 export interface HelmConfig {
   enable: boolean;
   useHelmCache: boolean;
+  /** Largest values object whose defaults are written out on accepting its key. */
+  maxExpandedKeys: number;
   /** Glob -> chart reference, for values files nothing in the workspace points at. */
   values: Record<string, string>;
 }
@@ -47,6 +49,7 @@ export function readConfig(scope?: vscode.Uri): KubeschemaConfig {
     helm: {
       enable: config.get('helm.enable', true),
       useHelmCache: config.get('helm.useHelmCache', true),
+      maxExpandedKeys: config.get('helm.maxExpandedKeys', 12),
       values: config.get('helm.values', {}),
     },
   };

@@ -10,7 +10,7 @@ export interface ProxySettings {
   schemas: Record<string, string>;
   /** Serve schema bodies from our own on-disk cache instead of letting the server fetch them. */
   cache: boolean;
-  helm: { enable: boolean; useHelmCache: boolean };
+  helm: { enable: boolean; useHelmCache: boolean; maxExpandedKeys: number };
   trace: boolean;
 }
 
@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS: ProxySettings = {
   crdCatalogUrl: '',
   schemas: {},
   cache: true,
-  helm: { enable: true, useHelmCache: true },
+  helm: { enable: true, useHelmCache: true, maxExpandedKeys: 12 },
   trace: false,
 };
 
@@ -60,6 +60,7 @@ export function readSettings(source: unknown, base: ProxySettings = DEFAULT_SETT
     helm: {
       enable: bool(helm?.enable, base.helm.enable),
       useHelmCache: bool(helm?.useHelmCache, base.helm.useHelmCache),
+      maxExpandedKeys: number(helm?.maxExpandedKeys, base.helm.maxExpandedKeys),
     },
     trace: bool(config.trace, base.trace),
   };
@@ -80,6 +81,10 @@ function asObject(value: unknown): Json | undefined {
 
 function bool(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
+}
+
+function number(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 function string(value: unknown, fallback: string): string {
