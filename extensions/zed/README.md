@@ -60,6 +60,14 @@ One settings block feeds both consumers: `settings.yaml.*` reaches the real lang
 
 ### Against a local checkout
 
+**Required until the proxy is published.** Without this block the extension installs and loads, and
+then the language server never starts — Zed reports it only in `zed: open log`:
+
+```
+Failed to start language server "kubeschema": failed to execute npm info subcommand:
+E404 ... '@kubeschema/lsp-proxy@*' could not be found
+```
+
 ```jsonc
 "lsp": {
   "kubeschema": {
