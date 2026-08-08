@@ -78,6 +78,48 @@ if (serverPath && packageName) {
   );
 }
 
+// --- toolchain ------------------------------------------------------------
+//
+// Zed compiles a dev extension itself, by running `rustc` from whatever PATH it inherited. A
+// committed `.wasm` says nothing about whether it can: on a machine where rustup came from
+// Homebrew the shims sit in a keg-only directory that nothing puts on PATH, and Zed fails with
+// `failed to run rustc: No such file or directory` while every build here still succeeds.
+
+function toolchain() {
+  try {
+    const version = execFileSync('rustc', ['--version'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    return version.toString().trim();
+  } catch {
+    return undefined;
+  }
+}
+
+const rustc = toolchain();
+check(
+  'rustc is on PATH',
+  Boolean(rustc),
+  'Zed shells out to rustc and will refuse to install the dev extension without it. ' +
+    'With Homebrew rustup: export PATH="$(brew --prefix rustup)/bin:$PATH" in your shell profile, ' +
+    'then restart Zed so it picks the change up',
+);
+if (rustc) notes.push(`  note  ${rustc}`);
+
+let targets = '';
+try {
+  targets = execFileSync('rustup', ['target', 'list', '--installed'], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).toString();
+} catch {
+  // No rustup: the rustc check above already says what to do.
+}
+if (rustc) {
+  check(
+    'the wasm32-wasip2 target is installed',
+    targets.includes('wasm32-wasip2'),
+    'run `rustup target add wasm32-wasip2`',
+  );
+}
+
 // --- wasm build -----------------------------------------------------------
 
 const wasm = join(ZED, 'target/wasm32-wasip2/release/zed_kubeschema.wasm');

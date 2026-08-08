@@ -79,6 +79,19 @@ Install the extension itself with `zed: install dev extension` pointed at `exten
 needs a Rust toolchain with the `wasm32-wasip2` target; `pnpm zed:build` compiles it the same way
 Zed will.
 
+**Zed compiles the extension itself, by running `rustc` from the PATH it inherited** — so a `.wasm`
+built here proves nothing about whether Zed can build one. It reports only
+
+```
+Failed to install dev extension: failed to compile Rust extension
+```
+
+with the real cause in `zed: open log`, usually `failed to run rustc: No such file or directory`.
+The common way to end up there is Homebrew's `rustup`, which is keg-only: the toolchain installs
+fine and `rustup` works, but the `cargo`/`rustc` shims sit in `$(brew --prefix rustup)/bin`, which
+nothing adds to PATH. Put that on PATH in your shell profile and restart Zed, which reads the login
+shell's environment at startup. `pnpm zed:check` verifies this before Zed has to.
+
 ## Manual checklist
 
 Run Zed with `zed --foreground` so the language server's stderr is visible.
