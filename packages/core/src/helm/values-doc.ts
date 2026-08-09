@@ -133,9 +133,22 @@ function splitComments(
   return { above: above ?? inherited, trailing };
 }
 
+/**
+ * The note trailing a value, reduced to the one line it is.
+ *
+ * Only the first line, because a trailing comment is by nature a single remark — but the parser
+ * hands over everything that followed the value, and what follows is often a commented-out example
+ * block. Keeping the rest turned `extraObjects: []` into thirty lines of YAML posing as a sentence.
+ */
 function clean(comment: string | undefined): string | undefined {
-  const text = comment?.replace(/^#*\s?/, '').trim();
-  return text ? text : undefined;
+  const first = comment?.split('\n')[0]?.replace(/^#*\s?/, '').trim();
+  if (!first || RULE.test(first)) return undefined;
+
+  // A list item opening a commented-out example. Narrower than the block heuristic on purpose: a
+  // remark really can read "Note: only for OpenShift", and that is worth keeping.
+  if (/^-\s+\S/.test(first)) return undefined;
+
+  return first;
 }
 
 interface HelmDocsComment {
@@ -168,6 +181,9 @@ function parseHelmDocs(raw: string): HelmDocsComment {
       inSchemaBlock = !inSchemaBlock;
       continue;
     }
+    // A rule drawn to separate sections — `# ---` above a group of keys — is punctuation, not
+    // prose. Three characters, not two, so helm-docs' own `--` marker survives.
+    if (RULE.test(trimmed)) continue;
     if (!inSchemaBlock) kept.push(line);
   }
 
@@ -210,13 +226,47 @@ function parseHelmDocs(raw: string): HelmDocsComment {
       continue;
     }
 
-    if (collecting && trimmed) prose.push(trimmed);
+    if (!collecting || !trimmed) continue;
+
+    // A worked example under the sentence — `# -- Array of extra manifests` followed by thirty
+    // lines of YAML — is documentation for a reader with time, not for a popup. The sentence has
+    // already been captured by the time the example starts, so stopping here costs nothing.
+    if (prose.length > 0 && CONFIG_LINE.test(kept[i]!)) break;
+
+    prose.push(trimmed);
   }
 
   const text = prose.join(' ').trim();
+
+  // Without a marker the block was only a guess at documentation, and charts routinely park a
+  // commented-out example above a key — twenty lines of YAML that say nothing a reader wants in a
+  // completion popup. An author who wrote `# --` gets taken at their word regardless.
+  if (markerAt === -1 && looksLikeConfig(kept)) return result;
+
   if (text && !/^[-=*_\s]+$/.test(text)) result.description = text;
 
   return result;
+}
+
+/** A horizontal rule: `---`, `===`, `***`, `___`. */
+const RULE = /^[-=*_]{3,}$/;
+
+/** `key:`, `key: value` or `- item` — the shape of configuration rather than of a sentence. */
+const CONFIG_LINE = /^\s*-?\s*[\w.\/-]+:(\s|$)|^\s*-\s+\S/;
+
+/**
+ * Whether a comment block is commented-out configuration.
+ *
+ * Judged by proportion rather than by any single line, because prose does contain colons —
+ * "Note: this is required" should not disqualify a paragraph. Two lines is the floor, so a
+ * one-line aside is never mistaken for a config dump.
+ */
+function looksLikeConfig(lines: string[]): boolean {
+  const meaningful = lines.filter((line) => line.trim() !== '');
+  if (meaningful.length < 2) return false;
+
+  const configLines = meaningful.filter((line) => CONFIG_LINE.test(line)).length;
+  return configLines >= 2 && configLines * 2 >= meaningful.length;
 }
 
 /** The literal default written in `values.yaml`, kept as JSON-compatible data. */

@@ -102,6 +102,53 @@ describe('readValuesDoc', () => {
     expect(docs.get('sftp.enabled')?.description).toBeUndefined();
   });
 
+  it('ignores a commented-out example parked above a key', () => {
+    // cluster-api-operator writes twenty lines of sample YAML above `addon`. Rendered into a
+    // completion popup it arrives as one long smear of config across the list.
+    const docs = readValuesDoc(
+      [
+        '# addon:',
+        '#   docker: {}',
+        '#   name: ""              # Name, required',
+        '#   namespace: ""         # Optional',
+        '#   version: ""           # Optional',
+        'addon: {}',
+      ].join('\n'),
+    );
+
+    expect(docs.get('addon')?.description).toBeUndefined();
+  });
+
+  it('drops a section rule drawn above a group of keys', () => {
+    const docs = readValuesDoc('# ---\n# Cluster API provider options\ncore: {}\n');
+
+    expect(docs.get('core')?.description).toBe('Cluster API provider options');
+  });
+
+  it('stops at the worked example that follows a documented sentence', () => {
+    const docs = readValuesDoc(
+      ['# -- Array of extra K8s manifests to deploy', '# - apiVersion: v1', '#   kind: Secret', 'extraObjects: []'].join('\n'),
+    );
+
+    expect(docs.get('extraObjects')?.description).toBe('Array of extra K8s manifests to deploy');
+  });
+
+  it('takes only the first line of a trailing note', () => {
+    // What follows a value is handed over whole, and what follows is often a commented-out block
+    // that has nothing to do with the key it landed on.
+    const docs = readValuesDoc(
+      ['extraObjects: [] # keep this short', '# - apiVersion: v1', '#   kind: Secret'].join('\n'),
+    );
+
+    expect(docs.get('extraObjects')?.description).toBe('keep this short');
+  });
+
+  it('keeps a remark that merely looks like a key', () => {
+    const docs = readValuesDoc('route: "" # Note: only for OpenShift\n');
+
+    expect(docs.get('route')?.description).toBe('Note: only for OpenShift');
+  });
+
   it('still prefers the comment above the key when both exist', () => {
     const docs = readValuesDoc('# -- The deliberate one\nreplicas: 2 # an aside\n');
 
