@@ -14,6 +14,8 @@ import {
   type MessageWriter,
 } from 'vscode-jsonrpc/node.js';
 
+import { EventEmitter, once } from 'node:events';
+
 import { crawlWorkspace, workspaceRoots } from './helm-workspace.js';
 import { createIgnoreMatcher } from './ignore.js';
 import { ResourceTemplates, type CompletionParams } from './templates.js';
@@ -77,6 +79,8 @@ export function createProxy(options: ProxyOptions): Proxy {
   });
 
   const mirror = new DocumentMirror();
+  const diagnostics = new EventEmitter();
+  const validated = new Set<string>();
 
   const chartIndex = new ChartIndex();
   const chartLoader = new ChartLoader({
@@ -161,6 +165,31 @@ export function createProxy(options: ProxyOptions): Proxy {
         }
       }
     }
+    if (method === 'textDocument/completion') {
+      const { textDocument: { uri } } = firstParam(params) as CompletionParams;
+      const text = mirror.getText(uri);
+      if (!validated.has(uri) && text !== undefined) {
+        const result = await forwardRequest(server, method, params, token);
+        const items = Array.isArray(result) ? result : (result as { items?: unknown[] } | null)?.items;
+        if (items?.length || token.isCancellationRequested || !resolver.resolveFile(uri, text)) return result;
+        // Validation of the latest edit may finish after an empty
+        // first completion. Retry once as soon as that document is ready.
+        if (!validated.has(uri)) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 1500);
+          const cancellation = token.onCancellationRequested(() => controller.abort());
+          try {
+            await once(diagnostics, uri, { signal: controller.signal });
+          } catch {
+            return result;
+          } finally {
+            clearTimeout(timer);
+            cancellation.dispose();
+          }
+        }
+        if (token.isCancellationRequested || mirror.getText(uri) !== text) return result;
+      }
+    }
     return forwardRequest(server, method, params, token);
   });
 
@@ -173,12 +202,14 @@ export function createProxy(options: ProxyOptions): Proxy {
         indexOpenDocument(params);
         break;
       case 'textDocument/didChange':
+        validated.delete((firstParam(params) as CompletionParams).textDocument.uri);
         mirror.didChange(firstParam(params) as never);
         indexOpenDocument(params);
         break;
       case 'textDocument/didClose': {
         const closeParams = firstParam(params) as { textDocument: { uri: string } };
         mirror.didClose(closeParams);
+        validated.delete(closeParams.textDocument.uri);
         resolver.forget(closeParams.textDocument.uri);
         break;
       }
@@ -218,6 +249,13 @@ export function createProxy(options: ProxyOptions): Proxy {
   });
 
   server.onNotification((method, params: RawParams) => {
+    if (method === 'textDocument/publishDiagnostics') {
+      const { uri } = firstParam(params) as { uri: string };
+      if (mirror.getText(uri) !== undefined) {
+        validated.add(uri);
+        diagnostics.emit(uri);
+      }
+    }
     forwardNotification(client, method, params);
   });
 

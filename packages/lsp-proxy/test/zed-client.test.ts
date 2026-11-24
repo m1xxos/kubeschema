@@ -203,6 +203,20 @@ describe('driven the way Zed drives it', () => {
     expect(labels).not.toContain('Deployment');
   });
 
+  it('completes a partially typed root field in a Longhorn VolumeAttachment', async () => {
+    client = new ZedLikeClient({});
+    await client.initialize('file:///tmp/kubeschema-zed', {});
+    const uri = 'file:///tmp/kubeschema-zed/asda.yaml';
+    client.didOpen(uri, 'apiVersion: longhorn.io/v1beta2\nkind: VolumeAttachment\nmetadata:\n  name:\n');
+    const start = { line: 4, character: 0 };
+    client.didChange(uri, { start, end: start }, 'spe');
+    const items = await client.completions(uri, 4, 3);
+    expect(items.map((item) => item.label)).toContain('spec');
+    client.didChange(uri, { start, end: { line: 4, character: 3 } }, 'sta');
+    const next = await client.completions(uri, 4, 3);
+    expect(next.map((item) => item.label)).toContain('status');
+  });
+
   it('offers block string actions without VSCode indentation settings', async () => {
     const yaml = { format: { printWidth: 40 }, schemaStore: { enable: false } };
     client = new ZedLikeClient({ yaml });
