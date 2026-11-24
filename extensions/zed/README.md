@@ -112,8 +112,9 @@ Run Zed with `zed --foreground` so the language server's stderr is visible.
    appear.
 4. **Multi-document files.** Open a file holding a Namespace and a HelmRelease separated by `---`.
    A mistake in the second must be reported against the second document's schema, not the first.
-5. **Templates are offered.** In an empty `.yaml`, ask for completions; whole-resource skeletons
-   should be there.
+5. **Insert a resource.** In an empty YAML document or on a new line after `---`, type `Depl`
+   and select `Deployment` (`apps/v1`). Press Tab to move through the manifest fields. In Helm
+   `values.yaml`, completion continues to show fields from the associated chart schema.
 6. **Chart templates are left alone.** Open a Helm chart template — one with `{{- if }}` in it.
    There should be no diagnostics at all.
 7. **Formatting still works**, since the proxy is the language server Zed would otherwise run

@@ -16,6 +16,7 @@ import {
 
 import { crawlWorkspace, workspaceRoots } from './helm-workspace.js';
 import { createIgnoreMatcher } from './ignore.js';
+import { ResourceTemplates, type CompletionParams } from './templates.js';
 import { DocumentMirror } from './mirror.js';
 import { firstParam, forwardNotification, forwardRequest, type RawParams } from './rpc.js';
 import { buildIndex, DEFAULT_SETTINGS, readSettings, type ProxySettings } from './settings.js';
@@ -90,8 +91,11 @@ export function createProxy(options: ProxyOptions): Proxy {
     onLog: (message) => log(`helm: ${message}`),
   });
 
+  let index = buildIndex(options.indexData, settings);
+  let templates = new ResourceTemplates(index);
+  let snippets = false;
   const resolver = new SchemaResolver({
-    index: buildIndex(options.indexData, settings),
+    index,
     ignore: (uri) => !settings.enable || ignoreMatcher(uri),
     skipGoTemplates: settings.skipGoTemplates,
     charts: settings.helm.enable ? charts : undefined,
@@ -102,8 +106,10 @@ export function createProxy(options: ProxyOptions): Proxy {
     settings = next;
     ignoreMatcher = createIgnoreMatcher(next.ignore);
     charts.reconfigure({ schema: { maxExpandedKeys: next.helm.maxExpandedKeys } });
+    index = buildIndex(options.indexData, next);
+    templates = new ResourceTemplates(index);
     resolver.reconfigure({
-      index: buildIndex(options.indexData, next),
+      index,
       skipGoTemplates: next.skipGoTemplates,
       charts: next.helm.enable ? charts : undefined,
     });
@@ -129,14 +135,31 @@ export function createProxy(options: ProxyOptions): Proxy {
 
   // ---- editor -> server ----------------------------------------------------
 
-  client.onRequest((method, params: RawParams, token) => {
+  client.onRequest(async (method, params: RawParams, token) => {
     if (method === 'initialize') {
-      const initParams = (Array.isArray(params) ? params[0] : params) as { initializationOptions?: unknown };
+      const initParams = (Array.isArray(params) ? params[0] : params) as {
+        initializationOptions?: unknown;
+        capabilities?: { textDocument?: { completion?: { completionItem?: { snippetSupport?: boolean } } } };
+      };
+      snippets = initParams?.capabilities?.textDocument?.completion?.completionItem?.snippetSupport === true;
       if (initParams?.initializationOptions) applySettings(initParams.initializationOptions);
 
       // Not awaited: the editor is blocked on this reply, and a chart that has not been indexed
       // yet simply resolves to no values until the crawl catches up.
       if (settings.helm.enable) void indexCharts(initParams);
+    }
+    if (method === 'textDocument/completion' && snippets && settings.enable) {
+      const { textDocument: { uri }, position } = firstParam(params) as CompletionParams;
+      const text = mirror.getText(uri);
+      if (text !== undefined && !ignoreMatcher(uri) && !/\/values\.ya?ml$/i.test(uri) && !chartIndex.resolveValuesFile(uri)) {
+        const items = templates.complete(text, position);
+        if (items.length) {
+          const result = await forwardRequest(server, method, params, token);
+          if (Array.isArray(result)) return [...items, ...result];
+          const list = result as { items: unknown[]; isIncomplete: boolean } | null;
+          return { isIncomplete: false, ...list, items: [...items, ...(list?.items ?? [])] };
+        }
+      }
     }
     return forwardRequest(server, method, params, token);
   });

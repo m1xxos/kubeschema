@@ -17,6 +17,13 @@ interface Diagnostic {
   message: string;
 }
 
+interface CompletionItem {
+  label: string;
+  detail?: string;
+  insertTextFormat?: number;
+  textEdit?: { newText: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } };
+}
+
 interface ConfigurationItem {
   section?: string;
 }
@@ -114,13 +121,12 @@ class ZedLikeClient {
     });
   }
 
-  async completionLabels(uri: string, line: number, character: number): Promise<string[]> {
-    const result = await this.connection.sendRequest<{ items?: Array<{ label: string }> } | Array<{ label: string }>>(
+  async completions(uri: string, line: number, character: number): Promise<CompletionItem[]> {
+    const result = await this.connection.sendRequest<{ items?: CompletionItem[] } | CompletionItem[]>(
       'textDocument/completion',
       { textDocument: { uri }, position: { line, character } },
     );
-    const items = Array.isArray(result) ? result : (result?.items ?? []);
-    return items.map((item) => item.label);
+    return Array.isArray(result) ? result : (result?.items ?? []);
   }
 
   waitForDiagnostics(uri: string, predicate: (d: Diagnostic[]) => boolean, timeoutMs = 30_000): Promise<Diagnostic[]> {
@@ -163,6 +169,38 @@ describe('driven the way Zed drives it', () => {
   afterEach(() => {
     client?.dispose();
     client = undefined;
+  });
+
+  it('inserts the curated Deployment snippet into an empty document or after a separator', async () => {
+    client = new ZedLikeClient({});
+    await client.initialize('file:///tmp/kubeschema-zed', {});
+    const uri = 'file:///tmp/kubeschema-zed/templates.yaml';
+    client.didOpen(uri, '');
+    const empty = await client.completions(uri, 0, 0);
+    expect(empty.some((item) => item.label === 'Deployment')).toBe(true);
+
+    const start = { line: 0, character: 0 };
+    client.didChange(uri, { start, end: start }, 'kind: Pod\n---\n# New resource\nDepl');
+    const items = await client.completions(uri, 3, 4);
+    const deployment = items.find((item) => item.label === 'Deployment' && item.detail === 'apps/v1');
+    expect(deployment?.insertTextFormat).toBe(2);
+    expect(deployment?.textEdit?.range).toEqual({ start: { line: 3, character: 0 }, end: { line: 3, character: 4 } });
+    expect(deployment?.textEdit?.newText).toContain('kind: Deployment');
+    expect(deployment?.textEdit?.newText).toMatch(/\$\{1:/);
+    expect(deployment?.textEdit?.newText).toMatch(/\$0$/);
+  });
+
+  it('offers chart fields without resource templates in an empty values.yaml', async () => {
+    const schema = new URL('../../vscode/test/fixtures/charts/demo/values.schema.json', import.meta.url).href;
+    const yaml = { schemas: { [schema]: ['**/values.yaml'] }, schemaStore: { enable: false } };
+    client = new ZedLikeClient({ yaml });
+    await client.initialize('file:///tmp/kubeschema-zed', { yaml });
+    const uri = 'file:///tmp/kubeschema-zed/demo/values.yaml';
+    client.didOpen(uri, '');
+    await client.waitForDiagnostics(uri, () => true);
+    const labels = (await client.completions(uri, 0, 0)).map((item) => item.label);
+    expect(labels).toContain('replicaCount');
+    expect(labels).not.toContain('Deployment');
   });
 
   it('offers block string actions without VSCode indentation settings', async () => {
@@ -223,7 +261,7 @@ describe('driven the way Zed drives it', () => {
     client.didChange(uri, { start: { line: 6, character: 0 }, end: { line: 6, character: 0 } }, '  cha');
 
     await new Promise((resolve) => setTimeout(resolve, 2500));
-    const labels = await client.completionLabels(uri, 6, 5);
+    const labels = (await client.completions(uri, 6, 5)).map((item) => item.label);
 
     expect(labels).toContain('chartRef');
   });
