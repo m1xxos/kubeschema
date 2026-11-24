@@ -106,6 +106,14 @@ class ZedLikeClient {
     });
   }
 
+  codeActions(uri: string, line: number, length: number): Promise<Array<{ title: string }>> {
+    return this.connection.sendRequest('textDocument/codeAction', {
+      textDocument: { uri },
+      range: { start: { line, character: 0 }, end: { line, character: length } },
+      context: { diagnostics: [] },
+    });
+  }
+
   async completionLabels(uri: string, line: number, character: number): Promise<string[]> {
     const result = await this.connection.sendRequest<{ items?: Array<{ label: string }> } | Array<{ label: string }>>(
       'textDocument/completion',
@@ -155,6 +163,18 @@ describe('driven the way Zed drives it', () => {
   afterEach(() => {
     client?.dispose();
     client = undefined;
+  });
+
+  it('offers block string actions without VSCode indentation settings', async () => {
+    const yaml = { format: { printWidth: 40 }, schemaStore: { enable: false } };
+    client = new ZedLikeClient({ yaml });
+    await client.initialize('file:///tmp/kubeschema-zed', { yaml });
+    const uri = 'file:///tmp/kubeschema-zed/string.yaml';
+    const line = '  value: "' + 'long value '.repeat(10) + '"';
+    client.didOpen(uri, 'data:\n' + line);
+    await client.waitForDiagnostics(uri, () => true);
+    const actions = await client.codeActions(uri, 1, line.length);
+    expect(actions.some((action) => action.title.includes('folded block string'))).toBe(true);
   });
 
   it('resolves schemas with settings supplied only through initializationOptions', async () => {

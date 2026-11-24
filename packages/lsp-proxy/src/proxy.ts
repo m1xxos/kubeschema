@@ -176,11 +176,22 @@ export function createProxy(options: ProxyOptions): Proxy {
 
   // ---- server -> editor ----------------------------------------------------
 
-  server.onRequest((method, params: RawParams, token) => {
+  server.onRequest(async (method, params: RawParams, token) => {
     if (method === CUSTOM_SCHEMA_REQUEST) return handleSchemaRequest(params);
     if (method === CUSTOM_SCHEMA_CONTENT) return resolver.contentFor(String(firstParam(params)));
     if (method === CONTENT_REQUEST) return cache.get(String(firstParam(params)));
-    return forwardRequest(client, method, params, token);
+    const result = await forwardRequest(client, method, params, token);
+    if (method === 'workspace/configuration' && Array.isArray(result)) {
+      // yaml-language-server reads this VSCode-specific section even for other clients.
+      // Its block string refactors require a non-empty indentation string.
+      const request = firstParam(params) as { items?: Array<{ section?: string }> };
+      return result.map((value, i) =>
+        request?.items?.[i]?.section === '[yaml]' && value?.['editor.tabSize'] == null
+          ? { ...value, 'editor.tabSize': 2 }
+          : value,
+      );
+    }
+    return result;
   });
 
   server.onNotification((method, params: RawParams) => {

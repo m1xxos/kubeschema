@@ -122,6 +122,5 @@ Run Zed with `zed --foreground` so the language server's stderr is visible.
 These assert the same properties as `zed-client.test.ts`; running them by hand is what confirms Zed
 drives the proxy the way that test assumes.
 
-Schemas are still fetched by the language server itself over the network — the proxy does not
-register `yaml/registerContentRequest` and there is no on-disk cache yet, so a cold start needs
-connectivity. That is M5.
+The proxy caches downloaded schemas under `$XDG_CACHE_HOME/kubeschema/schemas` (default
+`~/.cache/kubeschema/schemas`). Previously cached schemas remain available offline.

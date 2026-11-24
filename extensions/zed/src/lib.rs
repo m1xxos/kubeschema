@@ -1,6 +1,6 @@
 use zed_extension_api::{
-    self as zed, settings::LspSettings, Command, LanguageServerId, LanguageServerInstallationStatus,
-    Result, Worktree,
+    self as zed, settings::LspSettings, Command, LanguageServerId,
+    LanguageServerInstallationStatus, Result, Worktree,
 };
 
 const PACKAGE_NAME: &str = "@kubeschema/lsp-proxy";
@@ -14,15 +14,28 @@ struct KubeschemaExtension {
 
 impl KubeschemaExtension {
     fn server_script_path(&mut self, id: &LanguageServerId) -> Result<String> {
+        if self.installed_version.is_some() && std::path::Path::new(SERVER_PATH).is_file() {
+            return Ok(SERVER_PATH.to_string());
+        }
+
         zed::set_language_server_installation_status(
             id,
             &LanguageServerInstallationStatus::CheckingForUpdate,
         );
 
-        let latest = zed::npm_package_latest_version(PACKAGE_NAME)?;
         let installed = zed::npm_package_installed_version(PACKAGE_NAME)?;
+        let latest = match zed::npm_package_latest_version(PACKAGE_NAME) {
+            Ok(version) => version,
+            Err(_) if std::path::Path::new(SERVER_PATH).is_file() && installed.is_some() => {
+                self.installed_version = installed;
+                return Ok(SERVER_PATH.to_string());
+            }
+            Err(error) => return Err(error),
+        };
 
-        if installed.as_deref() != Some(latest.as_str()) {
+        if installed.as_deref() != Some(latest.as_str())
+            || !std::path::Path::new(SERVER_PATH).is_file()
+        {
             zed::set_language_server_installation_status(
                 id,
                 &LanguageServerInstallationStatus::Downloading,
