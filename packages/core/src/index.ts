@@ -17,3 +17,4 @@ export * from './helm/fetch/loader.js';
 export * from './helm/fetch/repo-index.js';
 export * from './helm/fetch/tarball.js';
 export * from './helm/values-provider.js';
+export * from './helm/artifact-hub.js';

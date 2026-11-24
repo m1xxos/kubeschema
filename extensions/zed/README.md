@@ -125,3 +125,10 @@ drives the proxy the way that test assumes.
 
 The proxy caches downloaded schemas under `$XDG_CACHE_HOME/kubeschema/schemas` (default
 `~/.cache/kubeschema/schemas`). Previously cached schemas remain available offline.
+
+## Open the Helm chart on Artifact Hub
+
+Place the cursor in a HelmRelease, Argo CD Application or bound values document. From
+Cmd+Shift+P choose **editor: toggle code actions**, then **Kubeschema: Open … on Artifact Hub**.
+For quicker access, add `"artifacthub": "editor::ToggleCodeActions"` under `command_aliases`
+in your Zed settings. Type the complete alias in the palette.

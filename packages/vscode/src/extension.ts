@@ -1,4 +1,7 @@
 import {
+  artifactHubUrl,
+  chartsAtLine,
+  chartLabel,
   ChartLoader,
   ChartValuesProvider,
   SchemaIndex,
@@ -228,6 +231,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void vscode.window.showInformationMessage(
         `Kubeschema will refetch ${bound.map((binding) => binding.label).join(', ')} on the next edit.`,
       );
+    }),
+
+    vscode.commands.registerCommand('kubeschema.openChartOnArtifactHub', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+      const locations = chartsAtLine(charts, editor.document.uri.toString(), editor.document.getText(), editor.selection.active.line);
+      if (!locations.length) {
+        void vscode.window.showInformationMessage('Kubeschema: no Helm chart is bound to this YAML document.');
+        return;
+      }
+      const location = locations.length === 1 ? locations[0] : (await vscode.window.showQuickPick(
+        locations.map((location) => ({ label: chartLabel(location), location })),
+        { placeHolder: 'Choose a Helm chart to open on Artifact Hub' },
+      ))?.location;
+      if (location) await vscode.env.openExternal(vscode.Uri.parse(await artifactHubUrl(location)));
     }),
 
     vscode.commands.registerCommand('kubeschema.openChartValuesFile', async () => {

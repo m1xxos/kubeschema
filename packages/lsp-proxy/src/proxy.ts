@@ -1,5 +1,9 @@
 import {
   ChartIndex,
+  artifactHubUrl,
+  chartsAtLine,
+  chartKey,
+  chartLabel,
   ChartLoader,
   ChartValuesProvider,
   SchemaCache,
@@ -24,6 +28,7 @@ import { firstParam, forwardNotification, forwardRequest, type RawParams } from 
 import { buildIndex, DEFAULT_SETTINGS, readSettings, type ProxySettings } from './settings.js';
 
 /** Turns any LSP client into a content-aware schema provider. */
+const OPEN_CHART = 'kubeschema.openChartOnArtifactHub';
 const REGISTER_CUSTOM_SCHEMA = 'yaml/registerCustomSchemaRequest';
 const CUSTOM_SCHEMA_REQUEST = 'custom/schema/request';
 const CUSTOM_SCHEMA_CONTENT = 'custom/schema/content';
@@ -151,6 +156,47 @@ export function createProxy(options: ProxyOptions): Proxy {
       // Not awaited: the editor is blocked on this reply, and a chart that has not been indexed
       // yet simply resolves to no values until the crawl catches up.
       if (settings.helm.enable) void indexCharts(initParams);
+      const result = await forwardRequest(server, method, params, token) as {
+        capabilities: { executeCommandProvider: { commands: string[] } };
+      };
+      result.capabilities.executeCommandProvider.commands.push(OPEN_CHART);
+      return result;
+    }
+    if (method === 'textDocument/codeAction' && settings.enable && settings.helm.enable) {
+      const request = firstParam(params) as {
+        textDocument: { uri: string }; range: { start: { line: number } }; context: { only?: string[] };
+      };
+      const uri = request.textDocument.uri;
+      const line = request.range.start.line;
+      const text = mirror.getText(uri);
+      const allowed = request.context.only;
+      if (text !== undefined && (!allowed?.length || allowed.includes('source') || allowed.includes('source.kubeschema'))) {
+        const locations = chartsAtLine(charts, uri, text, line);
+        if (locations.length) {
+          if (settings.trace) log(`offering Artifact Hub action for ${locations.map(chartLabel).join(', ')}`);
+          const actions = await forwardRequest(server, method, params, token);
+          return [...(Array.isArray(actions) ? actions : []), ...locations.map((location) => {
+            const title = `Kubeschema: Open ${chartLabel(location)} on Artifact Hub`;
+            return { title, kind: 'source.kubeschema', command: { title, command: OPEN_CHART, arguments: [uri, line, chartKey(location)] } };
+          })];
+        }
+      }
+    }
+    if (method === 'workspace/executeCommand') {
+      const request = firstParam(params) as { command: string; arguments?: [string, number, string] };
+      if (request.command === OPEN_CHART) {
+        if (!request.arguments) throw new Error('Missing Helm chart selection.');
+        const [uri, line, key] = request.arguments;
+        const text = mirror.getText(uri);
+        const location = text && chartsAtLine(charts, uri, text, line)
+          .find((candidate) => chartKey(candidate) === key);
+        if (!location) throw new Error('The selected Helm chart is no longer bound to this document.');
+        const result = await client.sendRequest<{ success: boolean }>('window/showDocument', {
+          uri: await artifactHubUrl(location), external: true,
+        });
+        if (!result.success) throw new Error('The editor could not open Artifact Hub in a browser.');
+        return null;
+      }
     }
     if (method === 'textDocument/completion' && snippets && settings.enable) {
       const { textDocument: { uri }, position } = firstParam(params) as CompletionParams;

@@ -48,6 +48,7 @@ class ZedLikeClient {
   private readonly versions = new Map<string, number>();
 
   /** Everything the server asked us for, so a test can assert the pull happened. */
+  openedUrl?: string;
   readonly configurationRequests: string[] = [];
 
   constructor(private readonly settings: Record<string, unknown>) {
@@ -76,6 +77,10 @@ class ZedLikeClient {
       });
     });
 
+    this.connection.onRequest('window/showDocument', (p: { uri: string; external: boolean }) => {
+      if (p.external) this.openedUrl = p.uri;
+      return { success: p.external };
+    });
     this.connection.listen();
   }
 
@@ -113,12 +118,16 @@ class ZedLikeClient {
     });
   }
 
-  codeActions(uri: string, line: number, length: number): Promise<Array<{ title: string }>> {
+  codeActions(uri: string, line: number, length: number): Promise<Array<{ title: string; command?: { command: string; arguments: unknown[] } }>> {
     return this.connection.sendRequest('textDocument/codeAction', {
       textDocument: { uri },
       range: { start: { line, character: 0 }, end: { line, character: length } },
       context: { diagnostics: [] },
     });
+  }
+
+  execute(command: { command: string; arguments: unknown[] }) {
+    return this.connection.sendRequest('workspace/executeCommand', command);
   }
 
   async completions(uri: string, line: number, character: number): Promise<CompletionItem[]> {
@@ -215,6 +224,18 @@ describe('driven the way Zed drives it', () => {
     client.didChange(uri, { start, end: { line: 4, character: 3 } }, 'sta');
     const next = await client.completions(uri, 4, 3);
     expect(next.map((item) => item.label)).toContain('status');
+  });
+
+  it('opens the selected chart on Artifact Hub through the editor', async () => {
+    client = new ZedLikeClient({});
+    await client.initialize('file:///tmp/kubeschema-zed', {});
+    const uri = 'file:///tmp/kubeschema-zed/values.yaml';
+    client.didOpen(uri, '# kubeschema: chart=./charts/demo\nreplicas: 3');
+    const actions = await client.codeActions(uri, 1, 0);
+    const action = actions.find((a) => a.title.includes('demo on Artifact Hub'));
+    expect(action?.command).toBeDefined();
+    await client.execute(action!.command!);
+    expect(client.openedUrl).toBe('https://artifacthub.io/packages/search?kind=0&ts_query_web=demo');
   });
 
   it('offers block string actions without VSCode indentation settings', async () => {

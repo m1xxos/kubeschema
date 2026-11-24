@@ -162,6 +162,11 @@
     },
     "commands": [
       {
+        "command": "kubeschema.openChartOnArtifactHub",
+        "title": "Open Chart on Artifact Hub",
+        "category": "Kubeschema"
+      },
+      {
         "command": "kubeschema.showResolvedSchema",
         "title": "Show Resolved Schema for Current File",
         "category": "Kubeschema"
@@ -214,6 +219,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "kubeschema.openChartOnArtifactHub",
+          "when": "editorLangId == yaml"
+        },
         {
           "command": "kubeschema.showResolvedSchema",
           "when": "editorLangId == yaml"
