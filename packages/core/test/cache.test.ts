@@ -147,7 +147,10 @@ describe('SchemaCache', () => {
   });
 
   it('keeps working when the cache directory cannot be written', async () => {
-    const cache = new SchemaCache('/proc/definitely-not-writable', {
+    // A regular file blocks directory creation on every platform, including as root.
+    const blocked = join(dir, 'file');
+    await writeFile(blocked, '');
+    const cache = new SchemaCache(join(blocked, 'schemas'), {
       fetchImpl: fakeFetch([{ status: 200, body: '{"ok":1}' }]).impl,
     });
 
