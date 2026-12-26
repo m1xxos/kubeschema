@@ -135,6 +135,9 @@ entries:
 
     expect(afterFirst).toBeGreaterThan(0);
     expect(log).toHaveLength(afterFirst);
+    second.forget(location);
+    await second.load(location);
+    expect(log.length).toBeGreaterThan(afterFirst);
   });
 
   it('returns nothing rather than throwing when the repository is unreachable', async () => {
@@ -301,4 +304,13 @@ entries:
 
     expect([...versionsFor(index, 'cilium').keys()]).toEqual(['1.18.6']);
   });
+});
+
+it('reads updated local values on restart even when the chart path is unchanged', async () => {
+  const location = { type: 'local' as const, path: cacheDir };
+  const path = join(cacheDir, 'values.yaml');
+  await writeFile(path, 'old: true');
+  expect((await new ChartLoader({ cacheDir }).load(location))?.valuesYaml).toContain('old');
+  await writeFile(path, 'new: true');
+  expect((await new ChartLoader({ cacheDir }).load(location))?.valuesYaml).toContain('new');
 });

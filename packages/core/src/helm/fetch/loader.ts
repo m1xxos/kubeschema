@@ -47,6 +47,7 @@ const USER_AGENT = 'kubeschema';
  */
 export class ChartLoader {
   private readonly memory = new Lru<string, ChartArtifacts>(32);
+  private readonly refresh = new Set<string>();
   private readonly inFlight = new Map<string, Promise<ChartArtifacts | undefined>>();
   /** Chart key -> resolved concrete version, so a range is only resolved once per session. */
   private readonly resolvedVersions = new Map<string, string>();
@@ -81,6 +82,7 @@ export class ChartLoader {
   /** Drop a chart so the next request refetches it. */
   forget(location: ChartLocation): void {
     this.memory.delete(chartKey(location));
+    this.refresh.add(chartKey(location));
     this.resolvedVersions.delete(chartKey(location));
   }
 
@@ -90,7 +92,8 @@ export class ChartLoader {
   }
 
   private async loadUncached(key: string, location: ChartLocation): Promise<ChartArtifacts | undefined> {
-    const stored = await this.readDisk(key);
+    const refresh = this.refresh.delete(key);
+    const stored = location.type === 'local' || refresh ? undefined : await this.readDisk(key);
     if (stored) {
       this.memory.set(key, stored);
       return stored;
@@ -107,7 +110,7 @@ export class ChartLoader {
     if (!artifacts || (!artifacts.valuesYaml && !artifacts.valuesSchemaJson)) return undefined;
 
     this.memory.set(key, artifacts);
-    await this.writeDisk(key, artifacts);
+    if (location.type !== 'local') await this.writeDisk(key, artifacts);
     return artifacts;
   }
 
