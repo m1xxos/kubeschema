@@ -7,7 +7,7 @@
   "author": "m1xxos",
   "repository": {
     "type": "git",
-    "url": "https://github.com/m1xxos/k8s-coding-extension.git"
+    "url": "https://github.com/m1xxos/kubeschema.git"
   },
   "packageManager": "pnpm@10.34.5",
   "engines": {

@@ -23,9 +23,9 @@ The proxy is covered by two suites:
 `pnpm zed:check` verifies the manifest, the licence, and that the script path the extension hands
 to Zed matches what the npm package actually publishes.
 
-**Not verified: the extension running inside Zed.** Zed has no harness for that, so the checklist
-below is the procedure. Until `@kubeschema/lsp-proxy` is published to npm the extension's own
-install step cannot succeed, and a local checkout has to be pointed at explicitly.
+## GitHub release
+
+Extract the entire archive. Merge the included settings.example.json into Zed settings with absolute paths to Node and server/bin/kubeschema-lsp.mjs. Run **zed: install dev extension** on the extracted extension directory. The binary override avoids npm installation. Keep the extracted directory in place.
 
 ## Setup
 
@@ -72,7 +72,7 @@ E404 ... '@kubeschema/lsp-proxy@*' could not be found
 "lsp": {
   "kubeschema": {
     "binary": {
-      "path": "/absolute/path/to/k8s-coding-extension/packages/lsp-proxy/bin/kubeschema-lsp.mjs",
+      "path": "/absolute/path/to/kubeschema/packages/lsp-proxy/bin/kubeschema-lsp.mjs",
       "arguments": ["--stdio"]
     }
   }

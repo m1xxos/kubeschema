@@ -152,3 +152,11 @@ describe('SchemaIndex', () => {
     expect(() => SchemaIndex.load({ ...fixture(), schemaVersion: 2 as 3 })).toThrow(/schemaVersion/);
   });
 });
+
+it('resolves kind cluster configuration from the shipped catalog', async () => {
+  const { default: data } = await import('../data/index.json');
+  const ref = SchemaIndex.load(data as SchemaIndexData).lookup({
+    group: 'kind.x-k8s.io', version: 'v1alpha4', kind: 'Cluster',
+  });
+  expect(refUrl(ref!)).toBe('https://www.schemastore.org/kind-cluster.json');
+});

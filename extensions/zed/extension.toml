@@ -4,7 +4,7 @@ version = "0.1.0"
 schema_version = 1
 authors = ["m1xxos <66390094+m1xxos@users.noreply.github.com>"]
 description = "Schema-driven completion and validation for Kubernetes YAML, including CRDs, chosen from apiVersion and kind instead of the file path."
-repository = "https://github.com/m1xxos/k8s-coding-extension"
+repository = "https://github.com/m1xxos/kubeschema"
 
 # Wraps yaml-language-server rather than replacing it, so formatting, folding and everything
 # else keep working. Disable Zed's own instance to avoid running two servers:

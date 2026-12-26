@@ -1,0 +1,17 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable && corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm build && corepack pnpm typecheck && corepack pnpm test
+      - run: rustup target add wasm32-wasip2
+      - run: corepack pnpm zed:build && corepack pnpm zed:check
+      - run: bash scripts/package-zed.sh && corepack pnpm --filter kubeschema package

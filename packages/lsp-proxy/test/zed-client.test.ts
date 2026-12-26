@@ -10,7 +10,7 @@ import {
 } from 'vscode-jsonrpc/node.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
-const BIN = fileURLToPath(new URL('../bin/kubeschema-lsp.mjs', import.meta.url));
+const BIN = process.env.KUBESCHEMA_TEST_BIN || fileURLToPath(new URL('../bin/kubeschema-lsp.mjs', import.meta.url));
 
 interface Diagnostic {
   range: { start: { line: number; character: number } };

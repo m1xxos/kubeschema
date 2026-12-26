@@ -1,0 +1,21 @@
+{
+  "languages": {
+    "YAML": {
+      "language_servers": [
+        "kubeschema",
+        "!yaml-language-server"
+      ]
+    }
+  },
+  "lsp": {
+    "kubeschema": {
+      "binary": {
+        "path": "/absolute/path/to/node",
+        "arguments": [
+          "/absolute/path/kubeschema-zed/server/bin/kubeschema-lsp.mjs",
+          "--stdio"
+        ]
+      }
+    }
+  }
+}

@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
  * without waiting for a version bump.
  */
 const INDEX_URL =
-  'https://raw.githubusercontent.com/m1xxos/k8s-coding-extension/main/packages/core/data/index.json';
+  'https://raw.githubusercontent.com/m1xxos/kubeschema/main/packages/core/data/index.json';
 
 const STORED_INDEX = 'index.json';
 

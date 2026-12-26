@@ -1,6 +1,7 @@
 {
   "name": "kubeschema",
   "displayName": "Kubeschema — Kubernetes & CRD YAML schemas",
+  "icon": "icon.png",
   "description": "Schema-driven completion and validation for Kubernetes YAML, including CRDs, chosen from apiVersion and kind instead of the file path. No $schema modeline needed.",
   "version": "0.1.0",
   "publisher": "m1xxos",
@@ -8,7 +9,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/m1xxos/k8s-coding-extension.git",
+    "url": "https://github.com/m1xxos/kubeschema.git",
     "directory": "packages/vscode"
   },
   "engines": {

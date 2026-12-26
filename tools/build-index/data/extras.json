@@ -10,5 +10,10 @@
     "url": "https://www.schemastore.org/kustomization.json",
     "name": "kustomize Component",
     "comment": "Components accept the same field set as a Kustomization; SchemaStore has no dedicated schema."
+  },
+  {
+    "gvk": "kind.x-k8s.io/v1alpha4/Cluster",
+    "url": "https://www.schemastore.org/kind-cluster.json",
+    "name": "kind cluster (SchemaStore)"
   }
 ]
